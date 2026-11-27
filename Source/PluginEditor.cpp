@@ -1,4 +1,3 @@
-
 #include "PluginEditor.h"
 
 DubNoiseAudioProcessorEditor::DubNoiseAudioProcessorEditor(
@@ -33,6 +32,16 @@ DubNoiseAudioProcessorEditor::DubNoiseAudioProcessorEditor(
     setupSlider(attackSlider, attackLabel, "ATTACK");
     setupSlider(releaseSlider, releaseLabel, "RELEASE");
     setupSlider(mixSlider, mixLabel, "MIX");
+    setupSlider(widthSlider, widthLabel, "WIDTH");
+    setupSlider(filterFreqSlider, filterFreqLabel, "FREQ");
+
+    // Width shown as percent, filter frequency in Hz
+    widthSlider.textFromValueFunction = [](double value)
+    {
+        return juce::String(juce::roundToInt(value * 100.0)) + " %";
+    };
+
+    filterFreqSlider.setTextValueSuffix(" Hz");
 
     noiseTypeBox.addItem("WHITE", 1);
     noiseTypeBox.addItem("PINK", 2);
@@ -47,6 +56,23 @@ DubNoiseAudioProcessorEditor::DubNoiseAudioProcessorEditor(
     voicingBox.addItem("CUSTOM", 6);
     addAndMakeVisible(voicingBox);
 
+    filterTypeBox.addItem("LOW", 1);
+    filterTypeBox.addItem("HIGH", 2);
+    filterTypeBox.addItem("NOTCH", 3);
+    addAndMakeVisible(filterTypeBox);
+
+    filterOnButton.setButtonText("FILTER ON");
+    filterOnButton.setColour(
+        juce::ToggleButton::textColourId,
+        juce::Colour(0xffaeb9b2));
+    filterOnButton.setColour(
+        juce::ToggleButton::tickColourId,
+        juce::Colour(0xffc28b55));
+    filterOnButton.setColour(
+        juce::ToggleButton::tickDisabledColourId,
+        juce::Colour(0xff343b38));
+    addAndMakeVisible(filterOnButton);
+
     noiseTypeAttachment =
         std::make_unique<ComboBoxAttachment>(
             audioProcessor.parameters,
@@ -58,6 +84,18 @@ DubNoiseAudioProcessorEditor::DubNoiseAudioProcessorEditor(
             audioProcessor.parameters,
             "voicing",
             voicingBox);
+
+    filterTypeAttachment =
+        std::make_unique<ComboBoxAttachment>(
+            audioProcessor.parameters,
+            "filterType",
+            filterTypeBox);
+
+    filterOnAttachment =
+        std::make_unique<ButtonAttachment>(
+            audioProcessor.parameters,
+            "filterOn",
+            filterOnButton);
 
     noiseLevelAttachment =
         std::make_unique<SliderAttachment>(
@@ -100,6 +138,18 @@ DubNoiseAudioProcessorEditor::DubNoiseAudioProcessorEditor(
             audioProcessor.parameters,
             "mix",
             mixSlider);
+
+    widthAttachment =
+        std::make_unique<SliderAttachment>(
+            audioProcessor.parameters,
+            "width",
+            widthSlider);
+
+    filterFreqAttachment =
+        std::make_unique<SliderAttachment>(
+            audioProcessor.parameters,
+            "filterFreq",
+            filterFreqSlider);
 }
 
 void DubNoiseAudioProcessorEditor::setupSlider(
@@ -187,6 +237,10 @@ void DubNoiseAudioProcessorEditor::paint(juce::Graphics& g)
         190.0f,
         8.0f);
 
+    // Thin divider between envelope/output and input filter
+    g.setColour(juce::Colour(0xff343b38));
+    g.fillRect(juce::Rectangle<int>(500, 315, 1, 160));
+
     g.setColour(juce::Colour(0xffc28b55));
     g.setFont(juce::Font(11.0f, juce::Font::bold));
     g.drawText(
@@ -202,6 +256,14 @@ void DubNoiseAudioProcessorEditor::paint(juce::Graphics& g)
         40,
         310,
         220,
+        20,
+        juce::Justification::left);
+
+    g.drawText(
+        "INPUT FILTER",
+        515,
+        310,
+        200,
         20,
         juce::Justification::left);
 }
@@ -229,11 +291,21 @@ void DubNoiseAudioProcessorEditor::resized()
     colorLabel.setBounds(305, 165, knobWidth, 20);
     gainLabel.setBounds(435, 165, knobWidth, 20);
 
-    attackSlider.setBounds(90, 355, knobWidth, knobHeight);
-    releaseSlider.setBounds(260, 355, knobWidth, knobHeight);
-    mixSlider.setBounds(430, 355, knobWidth, knobHeight);
+    // Envelope & output: 4 knobs, left of the divider
+    attackSlider.setBounds(40, 355, knobWidth, knobHeight);
+    releaseSlider.setBounds(150, 355, knobWidth, knobHeight);
+    mixSlider.setBounds(260, 355, knobWidth, knobHeight);
+    widthSlider.setBounds(370, 355, knobWidth, knobHeight);
 
-    attackLabel.setBounds(90, 335, knobWidth, 20);
-    releaseLabel.setBounds(260, 335, knobWidth, 20);
-    mixLabel.setBounds(430, 335, knobWidth, 20);
+    attackLabel.setBounds(40, 335, knobWidth, 20);
+    releaseLabel.setBounds(150, 335, knobWidth, 20);
+    mixLabel.setBounds(260, 335, knobWidth, 20);
+    widthLabel.setBounds(370, 335, knobWidth, 20);
+
+    // Input filter: on/off + type on top, frequency knob below
+    filterOnButton.setBounds(515, 335, 100, 26);
+    filterTypeBox.setBounds(620, 333, 100, 28);
+
+    filterFreqLabel.setBounds(570, 372, knobWidth, 18);
+    filterFreqSlider.setBounds(570, 388, knobWidth, 98);
 }
