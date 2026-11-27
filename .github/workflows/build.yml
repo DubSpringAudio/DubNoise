@@ -1,0 +1,39 @@
+
+name: DUBNOISE Build
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup CMake
+        uses: lukka/get-cmake@latest
+
+      - name: Configure
+        run: cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build VST3
+        run: cmake --build build --config Release --parallel 2
+
+      - name: Upload VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: DUBNOISE-VST3
+          path: build/DUBNOISE_artefacts/Release/VST3/
+          
+      - name: Upload FX VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: DUBNOISE-FX-VST3
+          path: build/DUBNOISE_FX_artefacts/Release/VST3/
+          
