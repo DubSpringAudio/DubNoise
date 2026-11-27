@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include <JuceHeader.h>
@@ -32,9 +31,14 @@ private:
     juce::Slider attackSlider;
     juce::Slider releaseSlider;
     juce::Slider mixSlider;
+    juce::Slider widthSlider;
+    juce::Slider filterFreqSlider;
 
     juce::ComboBox noiseTypeBox;
     juce::ComboBox voicingBox;
+    juce::ComboBox filterTypeBox;
+
+    juce::ToggleButton filterOnButton;
 
     juce::Label noiseLevelLabel;
     juce::Label decayLabel;
@@ -43,6 +47,8 @@ private:
     juce::Label attackLabel;
     juce::Label releaseLabel;
     juce::Label mixLabel;
+    juce::Label widthLabel;
+    juce::Label filterFreqLabel;
 
     using SliderAttachment =
         juce::AudioProcessorValueTreeState::SliderAttachment;
@@ -50,8 +56,14 @@ private:
     using ComboBoxAttachment =
         juce::AudioProcessorValueTreeState::ComboBoxAttachment;
 
+    using ButtonAttachment =
+        juce::AudioProcessorValueTreeState::ButtonAttachment;
+
     std::unique_ptr<ComboBoxAttachment> noiseTypeAttachment;
     std::unique_ptr<ComboBoxAttachment> voicingAttachment;
+    std::unique_ptr<ComboBoxAttachment> filterTypeAttachment;
+
+    std::unique_ptr<ButtonAttachment> filterOnAttachment;
 
     std::unique_ptr<SliderAttachment> noiseLevelAttachment;
     std::unique_ptr<SliderAttachment> decayAttachment;
@@ -60,6 +72,8 @@ private:
     std::unique_ptr<SliderAttachment> attackAttachment;
     std::unique_ptr<SliderAttachment> releaseAttachment;
     std::unique_ptr<SliderAttachment> mixAttachment;
+    std::unique_ptr<SliderAttachment> widthAttachment;
+    std::unique_ptr<SliderAttachment> filterFreqAttachment;
 
     void setupSlider(
         juce::Slider& slider,
