@@ -1,4 +1,3 @@
-
 cmake_minimum_required(VERSION 3.22)
 
 project(DUBNOISE VERSION 0.1.0)
@@ -79,6 +78,10 @@ foreach(target DUBNOISE DUBNOISE_FX)
     )
 
 endforeach()
+
+# Generates JuceHeader.h for both targets (needed by all #include <JuceHeader.h>)
+juce_generate_juce_header(DUBNOISE)
+juce_generate_juce_header(DUBNOISE_FX)
 
 target_compile_definitions(DUBNOISE
     PRIVATE DUBNOISE_IS_FX=0
