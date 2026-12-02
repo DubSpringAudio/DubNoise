@@ -242,9 +242,12 @@ void DubNoiseAudioProcessor::processBlock(
         const auto message = metadata.getMessage();
 
         if (message.isNoteOn())
-        {
-            currentMidiNote = message.getNoteNumber();
-            resonatorBank.setRootNote(currentMidiNote);
+        {            currentMidiNote = message.getNoteNumber();
+
+            const int transpose = static_cast<int>(
+                parameters.getRawParameterValue("transpose")->load());
+
+            resonatorBank.setRootNote(currentMidiNote + transpose);
 
             amplitudeEnvelope.noteOn();
             isNoteActive = true;
