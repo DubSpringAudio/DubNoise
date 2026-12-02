@@ -111,6 +111,10 @@ namespace
             "Filter Frequency",
             juce::NormalisableRange<float>(20.0f, 5000.0f, 0.0f, 0.4f),
             50.0f));
+                layout.add(std::make_unique<juce::AudioParameterInt>(
+            juce::ParameterID { "transpose", 1 },
+            "Transpose",
+            -36, 36, -12));
 
         return layout;
     }
