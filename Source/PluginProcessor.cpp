@@ -1,4 +1,3 @@
-
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
@@ -25,10 +24,11 @@ namespace
             juce::NormalisableRange<float>(0.0f, 1.0f),
             0.5f));
 
+        // Default 32 = G#1 (49 Hz = 31, G#1 = 32 in the usual C4 = 60 naming)
         layout.add(std::make_unique<juce::AudioParameterInt>(
             juce::ParameterID { "rootNote", 1 },
             "Root Note",
-            24, 84, 31));
+            24, 84, 32));
 
         layout.add(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID { "decay", 1 },
@@ -46,7 +46,7 @@ namespace
             juce::ParameterID { "masterGain", 1 },
             "Master Gain",
             juce::NormalisableRange<float>(-24.0f, 12.0f),
-            0.0f));
+            5.24f));
 
         layout.add(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID { "attack", 1 },
@@ -76,7 +76,7 @@ namespace
             juce::ParameterID { "mix", 1 },
             "Mix",
             juce::NormalisableRange<float>(0.0f, 1.0f),
-            0.5f));
+            0.49f));
 
         layout.add(std::make_unique<juce::AudioParameterChoice>(
             juce::ParameterID { "voicing", 1 },
@@ -86,6 +86,31 @@ namespace
                 "Wide", "Dub", "Custom"
             },
             0));
+
+        // --- Stereo width + input filter ---
+
+        layout.add(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { "width", 1 },
+            "Width",
+            juce::NormalisableRange<float>(0.0f, 1.0f),
+            1.0f));
+
+        layout.add(std::make_unique<juce::AudioParameterBool>(
+            juce::ParameterID { "filterOn", 1 },
+            "Filter On",
+            true));
+
+        layout.add(std::make_unique<juce::AudioParameterChoice>(
+            juce::ParameterID { "filterType", 1 },
+            "Filter Type",
+            juce::StringArray { "Low", "High", "Notch" },
+            1));
+
+        layout.add(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { "filterFreq", 1 },
+            "Filter Frequency",
+            juce::NormalisableRange<float>(20.0f, 5000.0f, 0.0f, 0.4f),
+            50.0f));
 
         return layout;
     }
@@ -119,6 +144,11 @@ void DubNoiseAudioProcessor::prepareToPlay(
     amplitudeEnvelope.setSampleRate(sampleRate);
 
     updateParameters();
+
+    // Start from the Root Note parameter in both modes
+    // (instrument mode then follows MIDI notes).
+    resonatorBank.setRootNote(
+        static_cast<int>(parameters.getRawParameterValue("rootNote")->load()));
 
 #if DUBNOISE_IS_FX
     amplitudeEnvelope.reset();
@@ -170,12 +200,21 @@ void DubNoiseAudioProcessor::updateParameters()
     noiseLevel = getValue("noiseLevel");
     noiseGenerator.setLevel(noiseLevel);
 
+#if DUBNOISE_IS_FX
+    // In instrument mode the root note comes from MIDI.
     resonatorBank.setRootNote(
         static_cast<int>(getValue("rootNote")));
+#endif
 
     resonatorBank.setDecay(getValue("decay"));
     resonatorBank.setColor(getValue("color"));
     resonatorBank.setMasterGain(getValue("masterGain"));
+    resonatorBank.setWidth(getValue("width"));
+
+    resonatorBank.setInputFilter(
+        getValue("filterOn") > 0.5f,
+        static_cast<int>(getValue("filterType")),
+        getValue("filterFreq"));
 
     envelopeParameters.attack = getValue("attack");
     envelopeParameters.decay = getValue("envDecay");
@@ -220,23 +259,25 @@ void DubNoiseAudioProcessor::processBlock(
     const int numSamples = buffer.getNumSamples();
     const int numChannels = buffer.getNumChannels();
 
+    if (numChannels < 1)
+        return;
+
+    float* left = buffer.getWritePointer(0);
+    float* right = numChannels > 1 ? buffer.getWritePointer(1) : nullptr;
+
     const float mix = parameters.getRawParameterValue("mix")->load();
-
-    juce::AudioBuffer<float> dryBuffer;
-
-#if DUBNOISE_IS_FX
-    dryBuffer.makeCopyOf(buffer);
-#endif
+    juce::ignoreUnused(mix);
 
     for (int sample = 0; sample < numSamples; ++sample)
     {
+        float dryL = 0.0f;
+        float dryR = 0.0f;
         float dryInput = 0.0f;
 
 #if DUBNOISE_IS_FX
-        for (int channel = 0; channel < numChannels; ++channel)
-            dryInput += dryBuffer.getSample(channel, sample);
-
-        dryInput /= static_cast<float>(numChannels);
+        dryL = left[sample];
+        dryR = right != nullptr ? right[sample] : dryL;
+        dryInput = right != nullptr ? 0.5f * (dryL + dryR) : dryL;
 #endif
 
         float envelope = 1.0f;
@@ -249,16 +290,28 @@ void DubNoiseAudioProcessor::processBlock(
 
         const float resonatorInput = dryInput + noise;
 
-        const float wet = resonatorBank.processSample(resonatorInput);
+        float wetL = 0.0f;
+        float wetR = 0.0f;
+
+        resonatorBank.processStereo(resonatorInput, wetL, wetR);
 
 #if DUBNOISE_IS_FX
-        const float output = dryInput * (1.0f - mix) + wet * mix;
+        const float outL = dryL * (1.0f - mix) + wetL * mix;
+        const float outR = dryR * (1.0f - mix) + wetR * mix;
 #else
-        const float output = wet;
+        const float outL = wetL;
+        const float outR = wetR;
 #endif
 
-        for (int channel = 0; channel < numChannels; ++channel)
-            buffer.setSample(channel, sample, output);
+        if (right != nullptr)
+        {
+            left[sample] = outL;
+            right[sample] = outR;
+        }
+        else
+        {
+            left[sample] = 0.5f * (outL + outR);
+        }
     }
 }
 
