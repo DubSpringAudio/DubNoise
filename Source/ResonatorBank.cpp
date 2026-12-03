@@ -134,6 +134,58 @@ void ResonatorBank::setWidth(float newWidth)
 
     width = newWidth;
     updateResonators();
+
+    void ResonatorBank::setVoicing(int index)
+{
+    index = juce::jlimit(0, 5, index);
+
+    if (index == voicing)
+        return;
+
+    voicing = index;
+
+    // Custom keeps whatever is set now.
+    if (index == 5)
+        return;
+
+    static const float pitches[5][numResonators] =
+    {
+        {  0.0f,  7.0f,  7.0f,  3.0f,  3.0f },   // Deep (Berlin)
+        {  0.0f,  7.0f, 12.0f, 19.0f, 24.0f },   // Hollow
+        {  0.0f,  6.0f, 11.0f, 13.0f, 18.0f },   // Metallic
+        { -12.0f, 0.0f,  7.0f, 12.0f, 19.0f },   // Wide
+        {  0.0f,  7.0f, 10.0f, 15.0f, 19.0f }    // Dub (m7)
+    };
+
+    static const float cents[5][numResonators] =
+    {
+        {  0.0f, -3.0f,  7.0f, -8.0f, 12.0f },
+        {  0.0f, -2.0f,  3.0f, -3.0f,  5.0f },
+        {  0.0f,  5.0f, -7.0f,  9.0f, -11.0f },
+        { -6.0f,  0.0f,  6.0f, -5.0f,  5.0f },
+        {  0.0f, -4.0f,  5.0f, -6.0f,  8.0f }
+    };
+
+    static const float levelsDb[5][numResonators] =
+    {
+        { 0.0f,  0.0f,  0.0f,  0.0f,  0.0f },
+        { 0.0f, -2.0f, -3.0f, -5.0f, -8.0f },
+        { 0.0f, -1.0f, -2.0f, -3.0f, -4.0f },
+        { -2.0f, 0.0f, -1.0f, -3.0f, -5.0f },
+        { 0.0f, -1.0f, -3.0f, -4.0f, -6.0f }
+    };
+
+    for (int i = 0; i < numResonators; ++i)
+    {
+        const auto n = static_cast<size_t>(i);
+
+        pitchOffsets[n] = pitches[index][i];
+        fineCents[n] = cents[index][i];
+        levels[n] = juce::Decibels::decibelsToGain(levelsDb[index][i]);
+    }
+
+    updateResonators();
+}
 }
 
 void ResonatorBank::setInputFilter(bool on, int type, float frequencyHz)
