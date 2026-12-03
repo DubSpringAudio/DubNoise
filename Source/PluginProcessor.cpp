@@ -214,6 +214,7 @@ void DubNoiseAudioProcessor::updateParameters()
     resonatorBank.setColor(getValue("color"));
     resonatorBank.setMasterGain(getValue("masterGain"));
     resonatorBank.setWidth(getValue("width"));
+        resonatorBank.setVoicing(static_cast<int>(getValue("voicing")));
 
     resonatorBank.setInputFilter(
         getValue("filterOn") > 0.5f,
