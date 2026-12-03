@@ -1,9 +1,9 @@
-
 #pragma once
 
 #include <JuceHeader.h>
 #include "NoiseGenerator.h"
 #include "ResonatorBank.h"
+#include "Envelope.h"
 
 class DubNoiseAudioProcessor : public juce::AudioProcessor
 {
@@ -48,9 +48,9 @@ private:
 
     juce::SynthesiserVoice* activeVoice = nullptr;
 
-    juce::ADSR amplitudeEnvelope;
+    CurvedEnvelope amplitudeEnvelope;
 
-    juce::ADSR::Parameters envelopeParameters;
+    CurvedEnvelope::Parameters envelopeParameters;
 
     int currentMidiNote = -1;
 
