@@ -4,7 +4,8 @@
 #include <array>
 #include <vector>
 
-// Comb-filter resonator bank (Ableton Resonator style), stereo, with input filter.
+// Comb-filter resonator bank (Ableton Resonator style), stereo,
+// with a modulatable input filter, voicings and a tempo-synced LFO.
 class ResonatorBank
 {
 public:
@@ -15,6 +16,15 @@ public:
         LowPass = 0,
         HighPass = 1,
         Notch = 2
+    };
+
+    enum LfoShape
+    {
+        Sine = 0,
+        Triangle,
+        Square,
+        Saw,
+        Random
     };
 
     ResonatorBank();
@@ -33,11 +43,24 @@ public:
 
     // 0..1: detune between left and right bank = stereo width
     void setWidth(float newWidth);
+
     // 0 Deep (Berlin), 1 Hollow, 2 Metallic, 3 Wide, 4 Dub, 5 Custom
     void setVoicing(int index);
 
     // Input filter: on/off, type (0 low, 1 high, 2 notch), frequency in Hz
     void setInputFilter(bool on, int type, float frequencyHz);
+
+    // LFO: shape, tempo sync on/off, free rate (Hz), cycle length in beats
+    // (used when sync is on), depth to amplitude (0..1), depth to filter (0..1)
+    void setLfo(int shape,
+                bool sync,
+                float rateHz,
+                float cycleBeats,
+                float ampDepth,
+                float filterDepth);
+
+    // Call once per block with the host tempo and position
+    void setHostInfo(double bpm, double ppq, bool playing);
 
     void processStereo(float input, float& outL, float& outR);
 
@@ -58,13 +81,36 @@ private:
     std::array<std::array<Delay, numResonators>, 2> delays;
 
     std::array<float, numResonators> pitchOffsets {};  // semitones
-    std::array<float, numResonators> fineCents {};     // fine tune in cents
+    std::array<float, numResonators> fineCents {};     // cents
     std::array<float, numResonators> levels {};
 
-    juce::dsp::IIR::Filter<float> inputFilter;
+    // Input filter (own state variable filter, cheap to modulate)
     bool filterOn = true;
     int filterType = HighPass;
     float filterFreq = 50.0f;
+
+    float svfIc1 = 0.0f;
+    float svfIc2 = 0.0f;
+    float svfA1 = 0.0f;
+    float svfA2 = 0.0f;
+    float svfA3 = 0.0f;
+    float svfK = 1.4142f;
+    int svfCounter = 0;
+
+    // LFO
+    int lfoShape = Sine;
+    bool lfoSync = true;
+    float lfoRateHz = 1.0f;
+    float lfoCycleBeats = 0.5f;
+    float lfoAmpDepth = 0.0f;
+    float lfoFilterDepth = 0.0f;
+
+    double hostBpm = 120.0;
+    double lfoPhase = 0.0;
+    float lfoSmoothed = 0.0f;
+    float lfoSlew = 0.01f;
+    float randomValue = 0.0f;
+    juce::Random rng;
 
     double currentSampleRate = 44100.0;
 
@@ -84,6 +130,9 @@ private:
 
     void updateResonators();
     void updateInputFilter();
+    void updateSvf(float frequency);
+    float processInputFilter(float x);
+    float nextLfo();
     float calculateFrequency(int channel, int index) const;
     float processDelay(Delay& d, float input);
 };
