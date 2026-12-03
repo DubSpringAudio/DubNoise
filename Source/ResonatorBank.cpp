@@ -2,7 +2,7 @@
 
 ResonatorBank::ResonatorBank()
 {
-    // Ableton "Berlin" preset:
+    // Ableton "Berlin" preset (Deep voicing):
     // I = Note itself, II +7, III +7, IV +3, V +3 semitones
     const std::array<float, numResonators> defaultPitches
     {
@@ -41,7 +41,13 @@ void ResonatorBank::prepare(double sampleRate)
         }
     }
 
-    inputFilter.reset();
+    // About 3 ms smoothing on the LFO (de-clicks square / random)
+    lfoSlew = 1.0f - std::exp(
+        -1.0f / (0.003f * static_cast<float>(sampleRate)));
+
+    lfoSmoothed = 0.0f;
+    svfIc1 = 0.0f;
+    svfIc2 = 0.0f;
 
     updateResonators();
     updateInputFilter();
@@ -63,7 +69,9 @@ void ResonatorBank::reset()
         }
     }
 
-    inputFilter.reset();
+    svfIc1 = 0.0f;
+    svfIc2 = 0.0f;
+    lfoSmoothed = 0.0f;
 }
 
 void ResonatorBank::setRootNote(int midiNote)
@@ -134,8 +142,9 @@ void ResonatorBank::setWidth(float newWidth)
 
     width = newWidth;
     updateResonators();
+}
 
-    void ResonatorBank::setVoicing(int index)
+void ResonatorBank::setVoicing(int index)
 {
     index = juce::jlimit(0, 5, index);
 
@@ -150,29 +159,29 @@ void ResonatorBank::setWidth(float newWidth)
 
     static const float pitches[5][numResonators] =
     {
-        {  0.0f,  7.0f,  7.0f,  3.0f,  3.0f },   // Deep (Berlin)
-        {  0.0f,  7.0f, 12.0f, 19.0f, 24.0f },   // Hollow
-        {  0.0f,  6.0f, 11.0f, 13.0f, 18.0f },   // Metallic
-        { -12.0f, 0.0f,  7.0f, 12.0f, 19.0f },   // Wide
-        {  0.0f,  7.0f, 10.0f, 15.0f, 19.0f }    // Dub (m7)
+        {   0.0f,  7.0f,  7.0f,  3.0f,  3.0f },   // Deep (Berlin)
+        {   0.0f,  7.0f, 12.0f, 19.0f, 24.0f },   // Hollow
+        {   0.0f,  6.0f, 11.0f, 13.0f, 18.0f },   // Metallic
+        { -12.0f,  0.0f,  7.0f, 12.0f, 19.0f },   // Wide
+        {   0.0f,  7.0f, 10.0f, 15.0f, 19.0f }    // Dub (m7)
     };
 
     static const float cents[5][numResonators] =
     {
-        {  0.0f, -3.0f,  7.0f, -8.0f, 12.0f },
-        {  0.0f, -2.0f,  3.0f, -3.0f,  5.0f },
+        {  0.0f, -3.0f,  7.0f, -8.0f,  12.0f },
+        {  0.0f, -2.0f,  3.0f, -3.0f,   5.0f },
         {  0.0f,  5.0f, -7.0f,  9.0f, -11.0f },
-        { -6.0f,  0.0f,  6.0f, -5.0f,  5.0f },
-        {  0.0f, -4.0f,  5.0f, -6.0f,  8.0f }
+        { -6.0f,  0.0f,  6.0f, -5.0f,   5.0f },
+        {  0.0f, -4.0f,  5.0f, -6.0f,   8.0f }
     };
 
     static const float levelsDb[5][numResonators] =
     {
-        { 0.0f,  0.0f,  0.0f,  0.0f,  0.0f },
-        { 0.0f, -2.0f, -3.0f, -5.0f, -8.0f },
-        { 0.0f, -1.0f, -2.0f, -3.0f, -4.0f },
-        { -2.0f, 0.0f, -1.0f, -3.0f, -5.0f },
-        { 0.0f, -1.0f, -3.0f, -4.0f, -6.0f }
+        {  0.0f,  0.0f,  0.0f,  0.0f,  0.0f },
+        {  0.0f, -2.0f, -3.0f, -5.0f, -8.0f },
+        {  0.0f, -1.0f, -2.0f, -3.0f, -4.0f },
+        { -2.0f,  0.0f, -1.0f, -3.0f, -5.0f },
+        {  0.0f, -1.0f, -3.0f, -4.0f, -6.0f }
     };
 
     for (int i = 0; i < numResonators; ++i)
@@ -186,25 +195,53 @@ void ResonatorBank::setWidth(float newWidth)
 
     updateResonators();
 }
-}
 
 void ResonatorBank::setInputFilter(bool on, int type, float frequencyHz)
 {
     type = juce::jlimit(0, 2, type);
     frequencyHz = juce::jlimit(20.0f, 20000.0f, frequencyHz);
 
-    const bool changed =
-        type != filterType
-        || std::abs(frequencyHz - filterFreq) > 1.0e-3f;
-
     filterOn = on;
 
-    if (! changed)
+    if (type == filterType
+        && std::abs(frequencyHz - filterFreq) < 1.0e-3f)
         return;
 
     filterType = type;
     filterFreq = frequencyHz;
     updateInputFilter();
+}
+
+void ResonatorBank::setLfo(int shape,
+                           bool sync,
+                           float rateHz,
+                           float cycleBeats,
+                           float ampDepth,
+                           float filterDepth)
+{
+    lfoShape = juce::jlimit(0, 4, shape);
+    lfoSync = sync;
+    lfoRateHz = juce::jmax(0.001f, rateHz);
+    lfoCycleBeats = juce::jmax(0.01f, cycleBeats);
+    lfoAmpDepth = juce::jlimit(0.0f, 1.0f, ampDepth);
+    lfoFilterDepth = juce::jlimit(0.0f, 1.0f, filterDepth);
+}
+
+void ResonatorBank::setHostInfo(double bpm, double ppq, bool playing)
+{
+    hostBpm = bpm > 1.0 ? bpm : 120.0;
+
+    // While the host plays, lock the LFO phase to the song position.
+    if (lfoSync && playing)
+    {
+        double p = std::fmod(
+            ppq / static_cast<double>(lfoCycleBeats), 1.0);
+
+        if (p < 0.0)
+            p += 1.0;
+
+        lfoPhase = p;
+    }
 }
 
 float ResonatorBank::calculateFrequency(int channel, int index) const
@@ -223,31 +260,92 @@ float ResonatorBank::calculateFrequency(int channel, int index) const
         (midiNote - 69.0f) / 12.0f);
 }
 
-void ResonatorBank::updateInputFilter()
+void ResonatorBank::updateSvf(float frequency)
 {
     const float sr = static_cast<float>(currentSampleRate);
-    const float freq = juce::jlimit(20.0f, sr * 0.45f, filterFreq);
+    const float f = juce::jlimit(20.0f, sr * 0.45f, frequency);
 
-    using Coeffs = juce::dsp::IIR::Coefficients<float>;
+    const float g = std::tan(juce::MathConstants<float>::pi * f / sr);
+
+    svfA1 = 1.0f / (1.0f + g * (g + svfK));
+    svfA2 = g * svfA1;
+    svfA3 = g * svfA2;
+}
+
+void ResonatorBank::updateInputFilter()
+{
+    // Q = 0.707 for low/high, Q = 1.0 for notch (k = 1 / Q)
+    svfK = (filterType == Notch) ? 1.0f : 1.4142f;
+
+    updateSvf(filterFreq);
+}
+
+float ResonatorBank::processInputFilter(float x)
+{
+    const float v3 = x - svfIc2;
+    const float v1 = svfA1 * svfIc1 + svfA2 * v3;
+    const float v2 = svfIc2 + svfA2 * svfIc1 + svfA3 * v3;
+
+    svfIc1 = 2.0f * v1 - svfIc1;
+    svfIc2 = 2.0f * v2 - svfIc2;
 
     switch (filterType)
     {
-        case HighPass:
-            inputFilter.coefficients =
-                Coeffs::makeHighPass(currentSampleRate, freq, 0.707f);
-            break;
-
-        case Notch:
-            inputFilter.coefficients =
-                Coeffs::makeNotch(currentSampleRate, freq, 1.0f);
-            break;
-
+        case HighPass: return x - svfK * v1 - v2;
+        case Notch:    return x - svfK * v1;
         case LowPass:
+        default:       return v2;
+    }
+}
+
+float ResonatorBank::nextLfo()
+{
+    double inc = 0.0;
+
+    if (lfoSync)
+        inc = (hostBpm / 60.0)
+              / (static_cast<double>(lfoCycleBeats) * currentSampleRate);
+    else
+        inc = static_cast<double>(lfoRateHz) / currentSampleRate;
+
+    lfoPhase += inc;
+
+    if (lfoPhase >= 1.0)
+    {
+        lfoPhase -= 1.0;
+        randomValue = rng.nextFloat() * 2.0f - 1.0f;
+    }
+
+    const float p = static_cast<float>(lfoPhase);
+    float v = 0.0f;
+
+    switch (lfoShape)
+    {
+        case Sine:
+            v = std::sin(juce::MathConstants<float>::twoPi * p);
+            break;
+
+        case Triangle:
+            v = 1.0f - 4.0f * std::abs(p - 0.5f);
+            break;
+
+        case Square:
+            v = p < 0.5f ? 1.0f : -1.0f;
+            break;
+
+        case Saw:
+            v = 1.0f - 2.0f * p;
+            break;
+
+        case Random:
         default:
-            inputFilter.coefficients =
-                Coeffs::makeLowPass(currentSampleRate, freq, 0.707f);
+            v = randomValue;
             break;
     }
+
+    lfoSmoothed += lfoSlew * (v - lfoSmoothed);
+
+    return lfoSmoothed;
 }
 
 void ResonatorBank::updateResonators()
@@ -328,7 +426,17 @@ float ResonatorBank::processDelay(Delay& d, float input)
 
 void ResonatorBank::processStereo(float input, float& outL, float& outR)
 {
-    const float x = filterOn ? inputFilter.processSample(input) : input;
+    const float lfo = nextLfo();
+
+    // Filter cutoff follows the LFO (+-4 octaves at full depth),
+    // coefficients refreshed every 16 samples.
+    if ((svfCounter++ & 15) == 0)
+    {
+        const float octaves = lfoFilterDepth * 4.0f * lfo;
+        updateSvf(filterFreq * std::pow(2.0f, octaves));
+    }
+
+    const float x = filterOn ? processInputFilter(input) : input;
 
     float l = 0.0f;
     float r = 0.0f;
@@ -341,7 +449,10 @@ void ResonatorBank::processStereo(float input, float& outL, float& outR)
         r += processDelay(delays[1][static_cast<size_t>(i)], x) * level;
     }
 
-    const float scale = masterGain * 0.25f;
+    // LFO to amplitude: 1.0 at the LFO top, (1 - depth) at the bottom
+    const float ampGain = 1.0f - lfoAmpDepth * (0.5f - 0.5f * lfo);
+
+    const float scale = masterGain * 0.25f * ampGain;
 
     outL = std::tanh(l * scale);
     outR = std::tanh(r * scale);
