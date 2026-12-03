@@ -33,6 +33,8 @@ public:
 
     // 0..1: detune between left and right bank = stereo width
     void setWidth(float newWidth);
+    // 0 Deep (Berlin), 1 Hollow, 2 Metallic, 3 Wide, 4 Dub, 5 Custom
+    void setVoicing(int index);
 
     // Input filter: on/off, type (0 low, 1 high, 2 notch), frequency in Hz
     void setInputFilter(bool on, int type, float frequencyHz);
@@ -72,6 +74,7 @@ private:
     float color = 0.857f;
     float masterGain = 1.0f;
     float width = 1.0f;
+    int voicing = 0;
 
     float dampingCoef = 1.0f;
     float delaySmoothing = 0.002f;
