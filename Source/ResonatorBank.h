@@ -1,12 +1,13 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "Envelope.h"
 #include <array>
 #include <vector>
 
 // Comb-filter resonator bank (Ableton Resonator style), stereo,
-// with a modulatable input filter, voicings, a tempo-synced LFO
-// and tape style wow / flutter / drive.
+// with a modulatable input filter (LFO + filter envelope), voicings,
+// tempo-synced LFO, tape style wow / flutter / drive and glide.
 class ResonatorBank
 {
 public:
@@ -63,6 +64,20 @@ public:
     // Tape: wow, flutter and drive, all 0..1 (0 = off)
     void setTape(float wow, float flutter, float drive);
 
+    // 0..1: how slowly the resonators glide between notes (0 = fast)
+    void setGlide(float amount);
+
+    // Filter envelope: amount -1..1 (x5 octaves), ADSR times in seconds
+    void setFilterEnv(float amount,
+                      float attack,
+                      float decay,
+                      float sustain,
+                      float release);
+
+    // Note events trigger the filter envelope
+    void noteOn();
+    void noteOff();
+
     // Call once per block with the host tempo and position
     void setHostInfo(double bpm, double ppq, bool playing);
 
@@ -90,8 +105,8 @@ private:
 
     // Input filter (own state variable filter, cheap to modulate)
     bool filterOn = true;
-    int filterType = HighPass;
-    float filterFreq = 50.0f;
+    int filterType = LowPass;
+    float filterFreq = 86.647f;
 
     float svfIc1 = 0.0f;
     float svfIc2 = 0.0f;
@@ -101,8 +116,12 @@ private:
     float svfK = 1.4142f;
     int svfCounter = 0;
 
+    // Filter envelope
+    CurvedEnvelope filterEnvelope;
+    float filterEnvAmount = 0.0f;
+
     // LFO
-    int lfoShape = Sine;
+    int lfoShape = Triangle;
     bool lfoSync = true;
     float lfoRateHz = 1.0f;
     float lfoCycleBeats = 0.5f;
@@ -126,7 +145,7 @@ private:
 
     double currentSampleRate = 44100.0;
 
-    int rootNote = 32;
+    int rootNote = 30;
 
     float decay = 0.77f;
     float color = 0.857f;
@@ -136,6 +155,7 @@ private:
 
     float dampingCoef = 1.0f;
     float delaySmoothing = 0.002f;
+    float glideAmount = -1.0f;
 
     // Detune per side at width = 1 (semitones). 0.06 = 6 cents each way.
     static constexpr float maxDetuneSemitones = 0.06f;
