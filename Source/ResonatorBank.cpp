@@ -28,8 +28,9 @@ void ResonatorBank::prepare(double sampleRate)
 {
     currentSampleRate = sampleRate;
 
+    // Longest delay = 20 Hz, plus headroom for wow / flutter.
     const int bufferSize =
-        static_cast<int>(std::ceil(sampleRate / 20.0)) + 4;
+        static_cast<int>(std::ceil(sampleRate / 20.0 * 1.05)) + 4;
 
     for (auto& channel : delays)
     {
@@ -227,6 +228,15 @@ void ResonatorBank::setLfo(int shape,
     lfoFilterDepth = juce::jlimit(0.0f, 1.0f, filterDepth);
 }
 
+void ResonatorBank::setTape(float wow, float flutter, float drive)
+{
+    wowDepth = juce::jlimit(0.0f, 1.0f, wow);
+    flutterDepth = juce::jlimit(0.0f, 1.0f, flutter);
+
+    // Drive 0 = gain 1 (no change), drive 1 = gain 5
+    driveGain = 1.0f + juce::jlimit(0.0f, 1.0f, drive) * 4.0f;
+}
+
 void ResonatorBank::setHostInfo(double bpm, double ppq, bool playing)
 {
     hostBpm = bpm > 1.0 ? bpm : 120.0;
@@ -384,7 +394,7 @@ void ResonatorBank::updateResonators()
     }
 }
 
-float ResonatorBank::processDelay(Delay& d, float input)
+float ResonatorBank::processDelay(Delay& d, float input, float delayMult)
 {
     const int size = static_cast<int>(d.buffer.size());
 
@@ -393,9 +403,11 @@ float ResonatorBank::processDelay(Delay& d, float input)
 
     d.currentDelay += (d.targetDelay - d.currentDelay) * delaySmoothing;
 
-    float readPos = static_cast<float>(d.writePos) - d.currentDelay;
+    // delayMult carries the tape wow / flutter (about 1.0 +- 1 %)
+    float readPos =
+        static_cast<float>(d.writePos) - d.currentDelay * delayMult;
 
-    if (readPos < 0.0f)
+    while (readPos < 0.0f)
         readPos += static_cast<float>(size);
 
     int i0 = static_cast<int>(readPos);
@@ -438,6 +450,48 @@ void ResonatorBank::processStereo(float input, float& outL, float& outR)
 
     const float x = filterOn ? processInputFilter(input) : input;
 
+    // Tape wow / flutter: a small pitch wobble, different on left and right.
+    float multL = 1.0f;
+    float multR = 1.0f;
+
+    if (wowDepth > 0.0f || flutterDepth > 0.0f)
+    {
+        const double sr = currentSampleRate;
+
+        wowPhase += 0.4 / sr;
+        flutterPhase1 += 6.5 / sr;
+        flutterPhase2 += 15.0 / sr;
+
+        if (wowPhase >= 1.0)       wowPhase -= 1.0;
+        if (flutterPhase1 >= 1.0)  flutterPhase1 -= 1.0;
+        if (flutterPhase2 >= 1.0)  flutterPhase2 -= 1.0;
+
+        const float twoPi = juce::MathConstants<float>::twoPi;
+
+        const float wowSin = std::sin(twoPi * static_cast<float>(wowPhase));
+        const float wowCos = std::cos(twoPi * static_cast<float>(wowPhase));
+
+        const float f1 = static_cast<float>(flutterPhase1);
+        const float f2 = static_cast<float>(flutterPhase2);
+
+        const float flutterL =
+            std::sin(twoPi * f1) + 0.5f * std::sin(twoPi * f2);
+
+        const float flutterR =
+            std::cos(twoPi * f1) + 0.5f * std::cos(twoPi * f2);
+
+        // Pitch deviation in cents: wow up to 12, flutter up to 7.5.
+        const float centsL = wowDepth * 12.0f * wowSin
+                             + flutterDepth * 5.0f * flutterL;
+
+        const float centsR = wowDepth * 12.0f * wowCos
+                             + flutterDepth * 5.0f * flutterR;
+
+        // Higher pitch = shorter delay (1 cent is about 0.0578 %).
+        multL = 1.0f - centsL * 0.000578f;
+        multR = 1.0f - centsR * 0.000578f;
+    }
+
     float l = 0.0f;
     float r = 0.0f;
 
@@ -445,8 +499,8 @@ void ResonatorBank::processStereo(float input, float& outL, float& outR)
     {
         const float level = levels[static_cast<size_t>(i)];
 
-        l += processDelay(delays[0][static_cast<size_t>(i)], x) * level;
-        r += processDelay(delays[1][static_cast<size_t>(i)], x) * level;
+        l += processDelay(delays[0][static_cast<size_t>(i)], x, multL) * level;
+        r += processDelay(delays[1][static_cast<size_t>(i)], x, multR) * level;
     }
 
     // LFO to amplitude: 1.0 at the LFO top, (1 - depth) at the bottom
@@ -454,6 +508,8 @@ void ResonatorBank::processStereo(float input, float& outL, float& outR)
 
     const float scale = masterGain * 0.25f * ampGain;
 
-    outL = std::tanh(l * scale);
-    outR = std::tanh(r * scale);
+    // Soft saturation; dividing by driveGain keeps quiet signals at the
+    // same level, only the louder parts get squashed.
+    outL = std::tanh(l * scale * driveGain) / driveGain;
+    outR = std::tanh(r * scale * driveGain) / driveGain;
 }
