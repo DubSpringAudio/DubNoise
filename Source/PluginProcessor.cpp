@@ -24,11 +24,11 @@ namespace
             juce::NormalisableRange<float>(0.0f, 1.0f),
             0.5f));
 
-        // Default 32 = G#1 (49 Hz = 31, G#1 = 32 in the usual C4 = 60 naming)
+        // FX mode root note (instrument mode follows MIDI + Transpose)
         layout.add(std::make_unique<juce::AudioParameterInt>(
             juce::ParameterID { "rootNote", 1 },
             "Root Note",
-            24, 84, 32));
+            24, 84, 30));
 
         layout.add(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID { "decay", 1 },
@@ -46,7 +46,7 @@ namespace
             juce::ParameterID { "masterGain", 1 },
             "Master Gain",
             juce::NormalisableRange<float>(-24.0f, 12.0f),
-            5.24f));
+            3.512f));
 
         layout.add(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID { "attack", 1 },
@@ -58,19 +58,19 @@ namespace
             juce::ParameterID { "envDecay", 1 },
             "Envelope Decay",
             juce::NormalisableRange<float>(0.01f, 5.0f, 0.001f, 0.4f),
-            0.8f));
+            3.195f));
 
         layout.add(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID { "sustain", 1 },
             "Sustain",
             juce::NormalisableRange<float>(0.0f, 1.0f),
-            0.7f));
+            0.0f));
 
         layout.add(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID { "release", 1 },
             "Release",
             juce::NormalisableRange<float>(0.01f, 10.0f, 0.001f, 0.4f),
-            1.5f));
+            0.063f));
 
         layout.add(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID { "mix", 1 },
@@ -104,20 +104,20 @@ namespace
             juce::ParameterID { "filterType", 1 },
             "Filter Type",
             juce::StringArray { "Low", "High", "Notch" },
-            1));
+            0));
 
         layout.add(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID { "filterFreq", 1 },
             "Filter Frequency",
             juce::NormalisableRange<float>(20.0f, 5000.0f, 0.0f, 0.4f),
-            50.0f));
+            86.647f));
 
         // --- Transpose (MIDI notes, instrument mode) ---
 
         layout.add(std::make_unique<juce::AudioParameterInt>(
             juce::ParameterID { "transpose", 1 },
             "Transpose",
-            -36, 36, -12));
+            -36, 36, -19));
 
         // --- LFO ---
 
@@ -125,7 +125,7 @@ namespace
             juce::ParameterID { "lfoShape", 1 },
             "LFO Shape",
             juce::StringArray { "Sine", "Triangle", "Square", "Saw", "Random" },
-            0));
+            1));
 
         layout.add(std::make_unique<juce::AudioParameterBool>(
             juce::ParameterID { "lfoSync", 1 },
@@ -136,7 +136,7 @@ namespace
             juce::ParameterID { "lfoRate", 1 },
             "LFO Rate",
             juce::NormalisableRange<float>(0.05f, 20.0f, 0.0f, 0.4f),
-            1.0f));
+            7.044f));
 
         layout.add(std::make_unique<juce::AudioParameterChoice>(
             juce::ParameterID { "lfoDiv", 1 },
@@ -152,13 +152,13 @@ namespace
             juce::ParameterID { "lfoToAmp", 1 },
             "LFO to Amp",
             juce::NormalisableRange<float>(0.0f, 1.0f),
-            0.0f));
+            0.0274f));
 
         layout.add(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID { "lfoToFilter", 1 },
             "LFO to Filter",
             juce::NormalisableRange<float>(0.0f, 1.0f),
-            0.0f));
+            0.534f));
 
         // --- Tape ---
 
@@ -166,19 +166,59 @@ namespace
             juce::ParameterID { "wow", 1 },
             "Wow",
             juce::NormalisableRange<float>(0.0f, 1.0f),
-            0.0f));
+            0.589f));
 
         layout.add(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID { "flutter", 1 },
             "Flutter",
             juce::NormalisableRange<float>(0.0f, 1.0f),
-            0.0f));
+            0.548f));
 
         layout.add(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID { "drive", 1 },
             "Drive",
             juce::NormalisableRange<float>(0.0f, 1.0f),
+            0.575f));
+
+        // --- Glide ---
+
+        layout.add(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { "glide", 1 },
+            "Glide",
+            juce::NormalisableRange<float>(0.0f, 1.0f),
             0.0f));
+
+        // --- Filter envelope ---
+
+        layout.add(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { "fenvAmount", 1 },
+            "Filter Env Amount",
+            juce::NormalisableRange<float>(-1.0f, 1.0f),
+            0.0f));
+
+        layout.add(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { "fenvAttack", 1 },
+            "Filter Env Attack",
+            juce::NormalisableRange<float>(0.001f, 5.0f, 0.001f, 0.4f),
+            0.005f));
+
+        layout.add(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { "fenvDecay", 1 },
+            "Filter Env Decay",
+            juce::NormalisableRange<float>(0.01f, 5.0f, 0.001f, 0.4f),
+            0.6f));
+
+        layout.add(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { "fenvSustain", 1 },
+            "Filter Env Sustain",
+            juce::NormalisableRange<float>(0.0f, 1.0f),
+            0.0f));
+
+        layout.add(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { "fenvRelease", 1 },
+            "Filter Env Release",
+            juce::NormalisableRange<float>(0.01f, 10.0f, 0.001f, 0.4f),
+            0.3f));
 
         return layout;
     }
@@ -198,9 +238,7 @@ DubNoiseAudioProcessor::DubNoiseAudioProcessor()
       parameters(*this, nullptr, "DUBNOISE_PARAMETERS",
                  createParameterLayout())
 {
-}
-
-void DubNoiseAudioProcessor::prepareToPlay(
+}void DubNoiseAudioProcessor::prepareToPlay(
     double sampleRate,
     int samplesPerBlock)
 {
@@ -309,6 +347,15 @@ void DubNoiseAudioProcessor::updateParameters()
         getValue("flutter"),
         getValue("drive"));
 
+    resonatorBank.setGlide(getValue("glide"));
+
+    resonatorBank.setFilterEnv(
+        getValue("fenvAmount"),
+        getValue("fenvAttack"),
+        getValue("fenvDecay"),
+        getValue("fenvSustain"),
+        getValue("fenvRelease"));
+
     envelopeParameters.attack = getValue("attack");
     envelopeParameters.decay = getValue("envDecay");
     envelopeParameters.sustain = getValue("sustain");
@@ -340,12 +387,14 @@ void DubNoiseAudioProcessor::processBlock(
             resonatorBank.setRootNote(currentMidiNote + transpose);
 
             amplitudeEnvelope.noteOn();
+            resonatorBank.noteOn();
             isNoteActive = true;
         }
         else if (message.isNoteOff()
                  && message.getNoteNumber() == currentMidiNote)
         {
             amplitudeEnvelope.noteOff();
+            resonatorBank.noteOff();
             isNoteActive = false;
         }
     }
