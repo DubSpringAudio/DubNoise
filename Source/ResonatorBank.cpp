@@ -50,6 +50,12 @@ void ResonatorBank::prepare(double sampleRate)
     svfIc1 = 0.0f;
     svfIc2 = 0.0f;
 
+    filterEnvelope.setSampleRate(sampleRate);
+    filterEnvelope.reset();
+
+    // Forces setGlide() to recalculate at the new sample rate.
+    glideAmount = -1.0f;
+
     updateResonators();
     updateInputFilter();
 
@@ -73,6 +79,7 @@ void ResonatorBank::reset()
     svfIc1 = 0.0f;
     svfIc2 = 0.0f;
     lfoSmoothed = 0.0f;
+    filterEnvelope.reset();
 }
 
 void ResonatorBank::setRootNote(int midiNote)
@@ -235,6 +242,49 @@ void ResonatorBank::setTape(float wow, float flutter, float drive)
 
     // Drive 0 = gain 1 (no change), drive 1 = gain 5
     driveGain = 1.0f + juce::jlimit(0.0f, 1.0f, drive) * 4.0f;
+}
+
+void ResonatorBank::setGlide(float amount)
+{
+    amount = juce::jlimit(0.0f, 1.0f, amount);
+
+    if (std::abs(amount - glideAmount) < 1.0e-6f)
+        return;
+
+    glideAmount = amount;
+
+    // Time constant from 10 ms (amount 0) to 2 s (amount 1).
+    const float tau = 0.01f * std::pow(200.0f, amount);
+
+    delaySmoothing = 1.0f - std::exp(
+        -1.0f / (tau * static_cast<float>(currentSampleRate)));
+}
+
+void ResonatorBank::setFilterEnv(float amount,
+                                 float attack,
+                                 float decay,
+                                 float sustain,
+                                 float release)
+{
+    filterEnvAmount = juce::jlimit(-1.0f, 1.0f, amount);
+
+    CurvedEnvelope::Parameters p;
+    p.attack = attack;
+    p.decay = decay;
+    p.sustain = sustain;
+    p.release = release;
+
+    filterEnvelope.setParameters(p);
+}
+
+void ResonatorBank::noteOn()
+{
+    filterEnvelope.noteOn();
+}
+
+void ResonatorBank::noteOff()
+{
+    filterEnvelope.noteOff();
 }
 
 void ResonatorBank::setHostInfo(double bpm, double ppq, bool playing)
@@ -439,12 +489,19 @@ float ResonatorBank::processDelay(Delay& d, float input, float delayMult)
 void ResonatorBank::processStereo(float input, float& outL, float& outR)
 {
     const float lfo = nextLfo();
+    const float filterEnv = filterEnvelope.getNextSample();
 
-    // Filter cutoff follows the LFO (+-4 octaves at full depth),
+    // Filter cutoff follows the LFO (+-4 octaves at full depth) and the
+    // filter envelope (+-5 octaves at full amount),
     // coefficients refreshed every 16 samples.
     if ((svfCounter++ & 15) == 0)
     {
-        const float octaves = lfoFilterDepth * 4.0f * lfo;
+        const float octaves = juce::jlimit(
+            -8.0f,
+            8.0f,
+            lfoFilterDepth * 4.0f * lfo
+                + filterEnvAmount * 5.0f * filterEnv);
+
         updateSvf(filterFreq * std::pow(2.0f, octaves));
     }
 
