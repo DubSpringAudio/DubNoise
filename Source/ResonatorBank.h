@@ -5,7 +5,8 @@
 #include <vector>
 
 // Comb-filter resonator bank (Ableton Resonator style), stereo,
-// with a modulatable input filter, voicings and a tempo-synced LFO.
+// with a modulatable input filter, voicings, a tempo-synced LFO
+// and tape style wow / flutter / drive.
 class ResonatorBank
 {
 public:
@@ -58,6 +59,9 @@ public:
                 float cycleBeats,
                 float ampDepth,
                 float filterDepth);
+
+    // Tape: wow, flutter and drive, all 0..1 (0 = off)
+    void setTape(float wow, float flutter, float drive);
 
     // Call once per block with the host tempo and position
     void setHostInfo(double bpm, double ppq, bool playing);
@@ -112,6 +116,14 @@ private:
     float randomValue = 0.0f;
     juce::Random rng;
 
+    // Tape
+    float wowDepth = 0.0f;
+    float flutterDepth = 0.0f;
+    float driveGain = 1.0f;
+    double wowPhase = 0.0;
+    double flutterPhase1 = 0.0;
+    double flutterPhase2 = 0.0;
+
     double currentSampleRate = 44100.0;
 
     int rootNote = 32;
@@ -134,5 +146,5 @@ private:
     float processInputFilter(float x);
     float nextLfo();
     float calculateFrequency(int channel, int index) const;
-    float processDelay(Delay& d, float input);
+    float processDelay(Delay& d, float input, float delayMult);
 };
