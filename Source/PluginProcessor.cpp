@@ -111,10 +111,74 @@ namespace
             "Filter Frequency",
             juce::NormalisableRange<float>(20.0f, 5000.0f, 0.0f, 0.4f),
             50.0f));
-                layout.add(std::make_unique<juce::AudioParameterInt>(
+
+        // --- Transpose (MIDI notes, instrument mode) ---
+
+        layout.add(std::make_unique<juce::AudioParameterInt>(
             juce::ParameterID { "transpose", 1 },
             "Transpose",
             -36, 36, -12));
+
+        // --- LFO ---
+
+        layout.add(std::make_unique<juce::AudioParameterChoice>(
+            juce::ParameterID { "lfoShape", 1 },
+            "LFO Shape",
+            juce::StringArray { "Sine", "Triangle", "Square", "Saw", "Random" },
+            0));
+
+        layout.add(std::make_unique<juce::AudioParameterBool>(
+            juce::ParameterID { "lfoSync", 1 },
+            "LFO Sync",
+            true));
+
+        layout.add(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { "lfoRate", 1 },
+            "LFO Rate",
+            juce::NormalisableRange<float>(0.05f, 20.0f, 0.0f, 0.4f),
+            1.0f));
+
+        layout.add(std::make_unique<juce::AudioParameterChoice>(
+            juce::ParameterID { "lfoDiv", 1 },
+            "LFO Division",
+            juce::StringArray {
+                "4 bars", "2 bars", "1 bar", "1/2", "1/4", "1/8",
+                "1/16", "1/32", "1/4T", "1/8T", "1/16T",
+                "1/4.", "1/8.", "1/16."
+            },
+            5));
+
+        layout.add(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { "lfoToAmp", 1 },
+            "LFO to Amp",
+            juce::NormalisableRange<float>(0.0f, 1.0f),
+            0.0f));
+
+        layout.add(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { "lfoToFilter", 1 },
+            "LFO to Filter",
+            juce::NormalisableRange<float>(0.0f, 1.0f),
+            0.0f));
+
+        // --- Tape ---
+
+        layout.add(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { "wow", 1 },
+            "Wow",
+            juce::NormalisableRange<float>(0.0f, 1.0f),
+            0.0f));
+
+        layout.add(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { "flutter", 1 },
+            "Flutter",
+            juce::NormalisableRange<float>(0.0f, 1.0f),
+            0.0f));
+
+        layout.add(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { "drive", 1 },
+            "Drive",
+            juce::NormalisableRange<float>(0.0f, 1.0f),
+            0.0f));
 
         return layout;
     }
@@ -140,290 +204,4 @@ void DubNoiseAudioProcessor::prepareToPlay(
     double sampleRate,
     int samplesPerBlock)
 {
-    juce::ignoreUnused(samplesPerBlock);
-
-    noiseGenerator.prepare(sampleRate);
-    resonatorBank.prepare(sampleRate);
-
-    amplitudeEnvelope.setSampleRate(sampleRate);
-
-    updateParameters();
-
-    // Start from the Root Note parameter in both modes
-    // (instrument mode then follows MIDI notes).
-    resonatorBank.setRootNote(
-        static_cast<int>(parameters.getRawParameterValue("rootNote")->load()));
-
-#if DUBNOISE_IS_FX
-    amplitudeEnvelope.reset();
-    isNoteActive = true;
-#else
-    amplitudeEnvelope.reset();
-    isNoteActive = false;
-#endif
-}
-
-void DubNoiseAudioProcessor::releaseResources()
-{
-    amplitudeEnvelope.reset();
-    resonatorBank.reset();
-    noiseGenerator.reset();
-}
-
-bool DubNoiseAudioProcessor::isBusesLayoutSupported(
-    const BusesLayout& layouts) const
-{
-    const auto output = layouts.getMainOutputChannelSet();
-
-    if (output != juce::AudioChannelSet::mono()
-        && output != juce::AudioChannelSet::stereo())
-        return false;
-
-#if DUBNOISE_IS_FX
-    const auto input = layouts.getMainInputChannelSet();
-
-    return input == output;
-#else
-    return true;
-#endif
-}
-
-void DubNoiseAudioProcessor::updateParameters()
-{
-    const auto getValue = [this](const char* id)
-    {
-        return parameters.getRawParameterValue(id)->load();
-    };
-
-    const int noiseType = static_cast<int>(getValue("noiseType"));
-
-    noiseGenerator.setNoiseType(
-        static_cast<NoiseGenerator::NoiseType>(
-            juce::jlimit(0, 2, noiseType)));
-
-    noiseLevel = getValue("noiseLevel");
-    noiseGenerator.setLevel(noiseLevel);
-
-#if DUBNOISE_IS_FX
-    // In instrument mode the root note comes from MIDI.
-    resonatorBank.setRootNote(
-        static_cast<int>(getValue("rootNote")));
-#endif
-
-    resonatorBank.setDecay(getValue("decay"));
-    resonatorBank.setColor(getValue("color"));
-    resonatorBank.setMasterGain(getValue("masterGain"));
-    resonatorBank.setWidth(getValue("width"));
-        resonatorBank.setVoicing(static_cast<int>(getValue("voicing")));
-
-    resonatorBank.setInputFilter(
-        getValue("filterOn") > 0.5f,
-        static_cast<int>(getValue("filterType")),
-        getValue("filterFreq"));
-
-    envelopeParameters.attack = getValue("attack");
-    envelopeParameters.decay = getValue("envDecay");
-    envelopeParameters.sustain = getValue("sustain");
-    envelopeParameters.release = getValue("release");
-
-    amplitudeEnvelope.setParameters(envelopeParameters);
-}
-
-void DubNoiseAudioProcessor::processBlock(
-    juce::AudioBuffer<float>& buffer,
-    juce::MidiBuffer& midiMessages)
-{
-    juce::ScopedNoDenormals noDenormals;
-
-    updateParameters();
-
-#if !DUBNOISE_IS_FX
-    for (const auto metadata : midiMessages)
-    {
-        const auto message = metadata.getMessage();
-
-        if (message.isNoteOn())
-        {            currentMidiNote = message.getNoteNumber();
-
-            const int transpose = static_cast<int>(
-                parameters.getRawParameterValue("transpose")->load());
-
-            resonatorBank.setRootNote(currentMidiNote + transpose);
-
-            amplitudeEnvelope.noteOn();
-            isNoteActive = true;
-        }
-        else if (message.isNoteOff()
-                 && message.getNoteNumber() == currentMidiNote)
-        {
-            amplitudeEnvelope.noteOff();
-            isNoteActive = false;
-        }
-    }
-#endif
-
-    midiMessages.clear();
-
-    const int numSamples = buffer.getNumSamples();
-    const int numChannels = buffer.getNumChannels();
-
-    if (numChannels < 1)
-        return;
-
-    float* left = buffer.getWritePointer(0);
-    float* right = numChannels > 1 ? buffer.getWritePointer(1) : nullptr;
-
-    const float mix = parameters.getRawParameterValue("mix")->load();
-    juce::ignoreUnused(mix);
-
-    for (int sample = 0; sample < numSamples; ++sample)
-    {
-        float dryL = 0.0f;
-        float dryR = 0.0f;
-        float dryInput = 0.0f;
-
-#if DUBNOISE_IS_FX
-        dryL = left[sample];
-        dryR = right != nullptr ? right[sample] : dryL;
-        dryInput = right != nullptr ? 0.5f * (dryL + dryR) : dryL;
-#endif
-
-        float envelope = 1.0f;
-
-#if !DUBNOISE_IS_FX
-        envelope = amplitudeEnvelope.getNextSample();
-#endif
-
-        const float noise = noiseGenerator.processSample() * envelope;
-
-        const float resonatorInput = dryInput + noise;
-
-        float wetL = 0.0f;
-        float wetR = 0.0f;
-
-        resonatorBank.processStereo(resonatorInput, wetL, wetR);
-
-#if DUBNOISE_IS_FX
-        const float outL = dryL * (1.0f - mix) + wetL * mix;
-        const float outR = dryR * (1.0f - mix) + wetR * mix;
-#else
-        const float outL = wetL;
-        const float outR = wetR;
-#endif
-
-        if (right != nullptr)
-        {
-            left[sample] = outL;
-            right[sample] = outR;
-        }
-        else
-        {
-            left[sample] = 0.5f * (outL + outR);
-        }
-    }
-}
-
-juce::AudioProcessorEditor*
-DubNoiseAudioProcessor::createEditor()
-{
-    return new DubNoiseAudioProcessorEditor(*this);
-}
-
-bool DubNoiseAudioProcessor::hasEditor() const
-{
-    return true;
-}
-
-const juce::String DubNoiseAudioProcessor::getName() const
-{
-#if DUBNOISE_IS_FX
-    return "DUBNOISE FX";
-#else
-    return "DUBNOISE";
-#endif
-}
-
-bool DubNoiseAudioProcessor::acceptsMidi() const
-{
-#if DUBNOISE_IS_FX
-    return false;
-#else
-    return true;
-#endif
-}
-
-bool DubNoiseAudioProcessor::producesMidi() const
-{
-    return false;
-}
-
-bool DubNoiseAudioProcessor::isMidiEffect() const
-{
-    return false;
-}
-
-double DubNoiseAudioProcessor::getTailLengthSeconds() const
-{
-    return 10.0;
-}
-
-int DubNoiseAudioProcessor::getNumPrograms()
-{
-    return 1;
-}
-
-int DubNoiseAudioProcessor::getCurrentProgram()
-{
-    return 0;
-}
-
-void DubNoiseAudioProcessor::setCurrentProgram(int index)
-{
-    juce::ignoreUnused(index);
-}
-
-const juce::String DubNoiseAudioProcessor::getProgramName(int index)
-{
-    juce::ignoreUnused(index);
-    return {};
-}
-
-void DubNoiseAudioProcessor::changeProgramName(
-    int index,
-    const juce::String& newName)
-{
-    juce::ignoreUnused(index, newName);
-}
-
-void DubNoiseAudioProcessor::getStateInformation(
-    juce::MemoryBlock& destData)
-{
-    auto state = parameters.copyState();
-
-    std::unique_ptr<juce::XmlElement> xml(
-        state.createXml());
-
-    copyXmlToBinary(*xml, destData);
-}
-
-void DubNoiseAudioProcessor::setStateInformation(
-    const void* data,
-    int sizeInBytes)
-{
-    std::unique_ptr<juce::XmlElement> xml(
-        getXmlFromBinary(data, sizeInBytes));
-
-    if (xml != nullptr
-        && xml->hasTagName(parameters.state.getType()))
-    {
-        parameters.replaceState(
-            juce::ValueTree::fromXml(*xml));
-
-        updateParameters();
-    }
-}
-
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
-{
-    return new DubNoiseAudioProcessor();
-}
+    ju
