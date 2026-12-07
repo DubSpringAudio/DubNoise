@@ -52,7 +52,8 @@ void ResonatorBank::prepare(double sampleRate)
 
     filterEnvelope.setSampleRate(sampleRate);
     filterEnvelope.reset();
-        ampEnvelope.setSampleRate(sampleRate);
+
+    ampEnvelope.setSampleRate(sampleRate);
     ampEnvelope.reset();
 
     // Click decays with a 6 ms time constant.
@@ -88,7 +89,10 @@ void ResonatorBank::reset()
     svfIc1 = 0.0f;
     svfIc2 = 0.0f;
     lfoSmoothed = 0.0f;
+    clickEnv = 0.0f;
+    clickLp = 0.0f;
     filterEnvelope.reset();
+    ampEnvelope.reset();
 }
 
 void ResonatorBank::setRootNote(int midiNote)
@@ -269,21 +273,7 @@ void ResonatorBank::setGlide(float amount)
         -1.0f / (tau * static_cast<float>(currentSampleRate)));
 }
 
-void ResonatorBank::setFilterEnv(float amount,
-                                 float attack,
-                                 float decay,
-                                 float sustain,
-                                 float release)
-{
-    filterEnvAmount = juce::jlimit(-1.0f, 1.0f, amount);
-
-    CurvedEnvelope::Parameters p;
-    p.attack = attack;
-    p.decay = decay;
-    p.sustain = sustain;
-    p.release = release;
-
-    void ResonatorBank::setSub(float level, int octave)
+void ResonatorBank::setSub(float level, int octave)
 {
     subLevel = juce::jlimit(0.0f, 1.0f, level);
     subOctave = juce::jlimit(0, 2, octave);
@@ -294,7 +284,8 @@ void ResonatorBank::setClick(float level, float tone)
     clickLevel = juce::jlimit(0.0f, 1.0f, level);
 
     // Tone 0..1 -> 500 Hz .. 8 kHz lowpass on the click noise
-    const float fc = 500.0f * std::pow(16.0f, juce::jlimit(0.0f, 1.0f, tone));
+    const float fc =
+        500.0f * std::pow(16.0f, juce::jlimit(0.0f, 1.0f, tone));
 
     clickLpCoef = 1.0f - std::exp(
         -juce::MathConstants<float>::twoPi * fc
@@ -302,17 +293,34 @@ void ResonatorBank::setClick(float level, float tone)
 }
 
 void ResonatorBank::setAmpEnvelope(float attack,
-                                   float decay,
+                                   float decayTime,
                                    float sustain,
                                    float release)
 {
     CurvedEnvelope::Parameters p;
     p.attack = attack;
-    p.decay = decay;
+    p.decay = decayTime;
     p.sustain = sustain;
     p.release = release;
 
     ampEnvelope.setParameters(p);
+}
+
+void ResonatorBank::setFilterEnv(float amount,
+                                 float attack,
+                                 float decayTime,
+                                 float sustain,
+                                 float release)
+{
+    filterEnvAmount = juce::jlimit(-1.0f, 1.0f, amount);
+
+    CurvedEnvelope::Parameters p;
+    p.attack = attack;
+    p.decay = decayTime;
+    p.sustain = sustain;
+    p.release = release;
+
+    filterEnvelope.setParameters(p);
 }
 
 void ResonatorBank::noteOn()
@@ -328,11 +336,6 @@ void ResonatorBank::noteOff()
 {
     filterEnvelope.noteOff();
     ampEnvelope.noteOff();
-}
-
-void ResonatorBank::noteOff()
-{
-    filterEnvelope.noteOff();
 }
 
 void ResonatorBank::setHostInfo(double bpm, double ppq, bool playing)
@@ -613,7 +616,7 @@ void ResonatorBank::processStereo(float input, float& outL, float& outR)
 
     const float scale = masterGain * 0.25f * ampGain;
 
-        // Sub sine (follows the root note + glide) and click.
+    // Sub sine (follows the root note + glide) and click.
     float extra = 0.0f;
 
     const float ampEnv = ampEnvelope.getNextSample();
@@ -637,13 +640,16 @@ void ResonatorBank::processStereo(float input, float& outL, float& outR)
                             * static_cast<float>(subPhase));
     }
 
-    if (clickLevel > 0.0f && clickEnv > 0.0001f)
+    if (clickEnv > 0.0001f)
     {
-        const float n = rng.nextFloat() * 2.0f - 1.0f;
+        if (clickLevel > 0.0f)
+        {
+            const float n = rng.nextFloat() * 2.0f - 1.0f;
 
-        clickLp += clickLpCoef * (n - clickLp);
+            clickLp += clickLpCoef * (n - clickLp);
 
-        extra += 0.5f * clickLevel * clickEnv * clickLp;
+            extra += 0.5f * clickLevel * clickEnv * clickLp;
+        }
 
         clickEnv *= clickCoef;
     }
