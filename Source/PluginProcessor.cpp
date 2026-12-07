@@ -219,7 +219,31 @@ namespace
             "Filter Env Release",
             juce::NormalisableRange<float>(0.01f, 10.0f, 0.001f, 0.4f),
             0.3f));
+        // --- Sub + click layer ---
 
+        layout.add(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { "subLevel", 1 },
+            "Sub Level",
+            juce::NormalisableRange<float>(0.0f, 1.0f),
+            0.0f));
+
+        layout.add(std::make_unique<juce::AudioParameterChoice>(
+            juce::ParameterID { "subOct", 1 },
+            "Sub Octave",
+            juce::StringArray { "Root", "+1 Oct", "+2 Oct" },
+            0));
+
+        layout.add(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { "click", 1 },
+            "Click",
+            juce::NormalisableRange<float>(0.0f, 1.0f),
+            0.0f));
+
+        layout.add(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { "clickTone", 1 },
+            "Click Tone",
+            juce::NormalisableRange<float>(0.0f, 1.0f),
+            0.5f));
         return layout;
     }
 }
@@ -355,6 +379,19 @@ void DubNoiseAudioProcessor::updateParameters()
         getValue("fenvDecay"),
         getValue("fenvSustain"),
         getValue("fenvRelease"));
+        resonatorBank.setAmpEnvelope(
+        getValue("attack"),
+        getValue("envDecay"),
+        getValue("sustain"),
+        getValue("release"));
+
+    resonatorBank.setSub(
+        getValue("subLevel"),
+        static_cast<int>(getValue("subOct")));
+
+    resonatorBank.setClick(
+        getValue("click"),
+        getValue("clickTone"));
 
     envelopeParameters.attack = getValue("attack");
     envelopeParameters.decay = getValue("envDecay");
