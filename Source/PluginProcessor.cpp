@@ -489,14 +489,15 @@ void DubNoiseAudioProcessor::processBlock(
         envelope = amplitudeEnvelope.getNextSample();
 #endif
 
-        const float noise = noiseGenerator.processSample() * envelope;
-
-        const float resonatorInput = dryInput + noise;
+                // Raw noise: the bank decorrelates it for the right channel
+        // and applies the envelope itself.
+        const float rawNoise = noiseGenerator.processSample();
 
         float wetL = 0.0f;
         float wetR = 0.0f;
 
-        resonatorBank.processStereo(resonatorInput, wetL, wetR);
+        resonatorBank.processStereo(
+            dryInput, rawNoise, envelope, wetL, wetR);
 
 #if DUBNOISE_IS_FX
         const float outL = dryL * (1.0f - mix) + wetL * mix;
