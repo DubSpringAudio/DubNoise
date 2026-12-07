@@ -66,6 +66,15 @@ public:
 
     // 0..1: how slowly the resonators glide between notes (0 = fast)
     void setGlide(float amount);
+    // Sub sine and click layer (instrument mode): level 0..1, sub octave 0..2
+    void setSub(float level, int octave);
+    void setClick(float level, float tone);
+
+    // Same ADSR as the amplitude envelope (drives the sub)
+    void setAmpEnvelope(float attack,
+                        float decay,
+                        float sustain,
+                        float release);
 
     // Filter envelope: amount -1..1 (x5 octaves), ADSR times in seconds
     void setFilterEnv(float amount,
@@ -119,6 +128,18 @@ private:
     // Filter envelope
     CurvedEnvelope filterEnvelope;
     float filterEnvAmount = 0.0f;
+    // Amp envelope copy (for the sub), sub oscillator, click
+    CurvedEnvelope ampEnvelope;
+    float subLevel = 0.0f;
+    int subOctave = 0;
+    float subFreq = 40.0f;
+    double subPhase = 0.0;
+
+    float clickLevel = 0.0f;
+    float clickEnv = 0.0f;
+    float clickCoef = 0.99f;
+    float clickLp = 0.0f;
+    float clickLpCoef = 0.5f;
 
     // LFO
     int lfoShape = Triangle;
