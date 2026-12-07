@@ -5,7 +5,7 @@
 #include <array>
 #include <vector>
 
-// Comb-filter resonator bank (Ableton Resonator style), stereo,
+// Comb-filter resonator bank (Ableton Resonator style), true stereo,
 // with a modulatable input filter (LFO + filter envelope), voicings,
 // tempo-synced LFO, tape style wow / flutter / drive, glide,
 // and a sub + click layer.
@@ -44,7 +44,7 @@ public:
     void setColor(float color);
     void setMasterGain(float gainDb);
 
-    // 0..1: detune between left and right bank = stereo width
+    // 0..1: stereo width (detune + decorrelated noise on the right side)
     void setWidth(float newWidth);
 
     // 0 Deep (Berlin), 1 Hollow, 2 Metallic, 3 Wide, 4 Dub, 5 Custom
@@ -92,7 +92,13 @@ public:
     // Call once per block with the host tempo and position
     void setHostInfo(double bpm, double ppq, bool playing);
 
-    void processStereo(float input, float& outL, float& outR);
+    // dryInput: audio from the host (FX mode, 0 in instrument mode)
+    // noise: raw noise sample, noiseGain: amplitude envelope (1 in FX mode)
+    void processStereo(float dryInput,
+                       float noise,
+                       float noiseGain,
+                       float& outL,
+                       float& outR);
 
 private:
     struct Delay
@@ -103,8 +109,12 @@ private:
         float targetDelay = 100.0f;   // samples
         float currentDelay = 100.0f;  // smoothed
 
-        float feedback = 0.9f;
+        float feedback = 0.9f;        // targets
         float inputGain = 0.4f;
+
+        float feedbackCur = 0.9f;     // smoothed values used per sample
+        float inputGainCur = 0.4f;
+
         float lpState = 0.0f;
     };
 
@@ -112,15 +122,16 @@ private:
 
     std::array<float, numResonators> pitchOffsets {};  // semitones
     std::array<float, numResonators> fineCents {};     // cents
-    std::array<float, numResonators> levels {};
+    std::array<float, numResonators> levels {};        // targets
+    std::array<float, numResonators> levelsCur {};     // smoothed
 
-    // Input filter (own state variable filter, cheap to modulate)
+    // Input filter (own state variable filter, one state set per channel)
     bool filterOn = true;
     int filterType = LowPass;
     float filterFreq = 86.647f;
 
-    float svfIc1 = 0.0f;
-    float svfIc2 = 0.0f;
+    std::array<float, 2> svfIc1 {};
+    std::array<float, 2> svfIc2 {};
     float svfA1 = 0.0f;
     float svfA2 = 0.0f;
     float svfA3 = 0.0f;
@@ -162,10 +173,20 @@ private:
     // Tape
     float wowDepth = 0.0f;
     float flutterDepth = 0.0f;
-    float driveGain = 1.0f;
     double wowPhase = 0.0;
     double flutterPhase1 = 0.0;
     double flutterPhase2 = 0.0;
+
+    // Noise decorrelation for the right channel
+    std::vector<float> noiseBuffer;
+    int noisePos = 0;
+
+    // DC blockers and anti-aliased saturation state (per channel)
+    std::array<float, 2> dcX {};
+    std::array<float, 2> dcY {};
+    std::array<float, 2> adaaX {};
+    std::array<float, 2> adaaF {};
+    float dcR = 0.999f;
 
     double currentSampleRate = 44100.0;
 
@@ -173,11 +194,18 @@ private:
 
     float decay = 0.77f;
     float color = 0.857f;
-    float masterGain = 1.0f;
     float width = 1.0f;
     int voicing = 0;
 
+    // Smoothed parameters: target values and current values
+    float masterGain = 1.0f;
+    float masterGainCur = 1.0f;
+    float driveGain = 1.0f;
+    float driveGainCur = 1.0f;
     float dampingCoef = 1.0f;
+    float dampingCur = 1.0f;
+    float paramSmooth = 0.001f;
+
     float delaySmoothing = 0.002f;
     float glideAmount = -1.0f;
 
@@ -187,8 +215,10 @@ private:
     void updateResonators();
     void updateInputFilter();
     void updateSvf(float frequency);
-    float processInputFilter(float x);
+    float processInputFilter(float x, int channel);
     float nextLfo();
     float calculateFrequency(int channel, int index) const;
     float processDelay(Delay& d, float input, float delayMult);
+    float blockDc(float x, int channel);
+    float saturate(float x, int channel);
 };
