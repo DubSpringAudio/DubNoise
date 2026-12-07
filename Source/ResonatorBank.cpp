@@ -1,5 +1,15 @@
 #include "ResonatorBank.h"
 
+namespace
+{
+    // log(cosh(x)), numerically stable for large x
+    float logCosh(float x)
+    {
+        const float a = std::abs(x);
+        return a + std::log1p(std::exp(-2.0f * a)) - 0.693147f;
+    }
+}
+
 ResonatorBank::ResonatorBank()
 {
     // Ableton "Berlin" preset (Deep voicing):
@@ -21,6 +31,7 @@ ResonatorBank::ResonatorBank()
         pitchOffsets[i] = defaultPitches[i];
         fineCents[i] = defaultCents[i];
         levels[i] = 1.0f;
+        levelsCur[i] = 1.0f;
     }
 }
 
@@ -30,7 +41,7 @@ void ResonatorBank::prepare(double sampleRate)
 
     // Longest delay = 20 Hz, plus headroom for wow / flutter.
     const int bufferSize =
-        static_cast<int>(std::ceil(sampleRate / 20.0 * 1.05)) + 4;
+        static_cast<int>(std::ceil(sampleRate / 20.0 * 1.05)) + 8;
 
     for (auto& channel : delays)
     {
@@ -42,13 +53,36 @@ void ResonatorBank::prepare(double sampleRate)
         }
     }
 
+    // Right channel noise is the left noise delayed by about 17 ms.
+    const int noiseSize = juce::jmax(
+        16, static_cast<int>(std::round(0.0173 * sampleRate)));
+
+    noiseBuffer.assign(static_cast<size_t>(noiseSize), 0.0f);
+    noisePos = 0;
+
     // About 3 ms smoothing on the LFO (de-clicks square / random)
     lfoSlew = 1.0f - std::exp(
         -1.0f / (0.003f * static_cast<float>(sampleRate)));
 
     lfoSmoothed = 0.0f;
-    svfIc1 = 0.0f;
-    svfIc2 = 0.0f;
+
+    for (size_t c = 0; c < 2; ++c)
+    {
+        svfIc1[c] = 0.0f;
+        svfIc2[c] = 0.0f;
+        dcX[c] = 0.0f;
+        dcY[c] = 0.0f;
+        adaaX[c] = 0.0f;
+        adaaF[c] = 0.0f;
+    }
+
+    // 10 Hz DC blocker
+    dcR = 1.0f - juce::MathConstants<float>::twoPi * 10.0f
+                     / static_cast<float>(sampleRate);
+
+    // About 20 ms smoothing for decay / color / gain / drive / levels
+    paramSmooth = 1.0f - std::exp(
+        -1.0f / (0.02f * static_cast<float>(sampleRate)));
 
     filterEnvelope.setSampleRate(sampleRate);
     filterEnvelope.reset();
@@ -69,9 +103,21 @@ void ResonatorBank::prepare(double sampleRate)
     updateResonators();
     updateInputFilter();
 
+    // Start every smoothed value at its target.
+    masterGainCur = masterGain;
+    driveGainCur = driveGain;
+    dampingCur = dampingCoef;
+    levelsCur = levels;
+
     for (auto& channel : delays)
+    {
         for (auto& d : channel)
+        {
             d.currentDelay = d.targetDelay;
+            d.feedbackCur = d.feedback;
+            d.inputGainCur = d.inputGain;
+        }
+    }
 }
 
 void ResonatorBank::reset()
@@ -86,8 +132,19 @@ void ResonatorBank::reset()
         }
     }
 
-    svfIc1 = 0.0f;
-    svfIc2 = 0.0f;
+    std::fill(noiseBuffer.begin(), noiseBuffer.end(), 0.0f);
+    noisePos = 0;
+
+    for (size_t c = 0; c < 2; ++c)
+    {
+        svfIc1[c] = 0.0f;
+        svfIc2[c] = 0.0f;
+        dcX[c] = 0.0f;
+        dcY[c] = 0.0f;
+        adaaX[c] = 0.0f;
+        adaaF[c] = 0.0f;
+    }
+
     lfoSmoothed = 0.0f;
     clickEnv = 0.0f;
     clickLp = 0.0f;
@@ -391,14 +448,16 @@ void ResonatorBank::updateInputFilter()
     updateSvf(filterFreq);
 }
 
-float ResonatorBank::processInputFilter(float x)
+float ResonatorBank::processInputFilter(float x, int channel)
 {
-    const float v3 = x - svfIc2;
-    const float v1 = svfA1 * svfIc1 + svfA2 * v3;
-    const float v2 = svfIc2 + svfA2 * svfIc1 + svfA3 * v3;
+    const auto c = static_cast<size_t>(channel);
 
-    svfIc1 = 2.0f * v1 - svfIc1;
-    svfIc2 = 2.0f * v2 - svfIc2;
+    const float v3 = x - svfIc2[c];
+    const float v1 = svfA1 * svfIc1[c] + svfA2 * v3;
+    const float v2 = svfIc2[c] + svfA2 * svfIc1[c] + svfA3 * v3;
+
+    svfIc1[c] = 2.0f * v1 - svfIc1[c];
+    svfIc2[c] = 2.0f * v2 - svfIc2[c];
 
     switch (filterType)
     {
@@ -459,6 +518,39 @@ float ResonatorBank::nextLfo()
     return lfoSmoothed;
 }
 
+float ResonatorBank::blockDc(float x, int channel)
+{
+    const auto c = static_cast<size_t>(channel);
+
+    const float y = x - dcX[c] + dcR * dcY[c];
+
+    dcX[c] = x;
+    dcY[c] = y;
+
+    return y;
+}
+
+// First order anti-derivative anti-aliased tanh.
+float ResonatorBank::saturate(float x, int channel)
+{
+    const auto c = static_cast<size_t>(channel);
+
+    const float f = logCosh(x);
+    const float dx = x - adaaX[c];
+
+    float y = 0.0f;
+
+    if (std::abs(dx) < 1.0e-5f)
+        y = std::tanh(0.5f * (x + adaaX[c]));
+    else
+        y = (f - adaaF[c]) / dx;
+
+    adaaX[c] = x;
+    adaaF[c] = f;
+
+    return y;
+}
+
 void ResonatorBank::updateResonators()
 {
     const float sr = static_cast<float>(currentSampleRate);
@@ -468,6 +560,10 @@ void ResonatorBank::updateResonators()
 
     // Color 0..1: dark -> bright (less damping in the feedback loop).
     dampingCoef = juce::jmap(color, 0.06f, 1.0f);
+
+    // The feedback lowpass delays the signal a little; take that off the
+    // delay line so the pitch stays right at every Color setting.
+    const float lowpassDelay = (1.0f - dampingCoef) / dampingCoef;
 
     for (int ch = 0; ch < 2; ++ch)
     {
@@ -480,14 +576,16 @@ void ResonatorBank::updateResonators()
                 sr * 0.45f,
                 calculateFrequency(ch, i));
 
-            d.targetDelay = sr / frequency;
+            const float period = sr / frequency;
 
-            const float delaySeconds = d.targetDelay / sr;
+            d.targetDelay = juce::jmax(2.0f, period - lowpassDelay);
+
+            const float periodSeconds = period / sr;
 
             const float g = juce::jlimit(
                 0.0f,
                 0.998f,
-                std::pow(10.0f, -3.0f * delaySeconds / rt60));
+                std::pow(10.0f, -3.0f * periodSeconds / rt60));
 
             d.feedback = g;
             d.inputGain = std::sqrt(1.0f - g * g);
@@ -504,32 +602,54 @@ float ResonatorBank::processDelay(Delay& d, float input, float delayMult)
 
     d.currentDelay += (d.targetDelay - d.currentDelay) * delaySmoothing;
 
-    // delayMult carries the tape wow / flutter (about 1.0 +- 1 %)
-    float readPos =
-        static_cast<float>(d.writePos) - d.currentDelay * delayMult;
+    d.feedbackCur += paramSmooth * (d.feedback - d.feedbackCur);
+    d.inputGainCur += paramSmooth * (d.inputGain - d.inputGainCur);
+
+    // delayMult carries the tape wow / flutter (about 1.0 +- 1 %).
+    // At least 2 samples, so the 4-point interpolation never reads the
+    // slot that is being overwritten right now.
+    const float delaySamples = juce::jmax(2.0f, d.currentDelay * delayMult);
+
+    float readPos = static_cast<float>(d.writePos) - delaySamples;
 
     while (readPos < 0.0f)
         readPos += static_cast<float>(size);
 
-    int i0 = static_cast<int>(readPos);
-    const float frac = readPos - static_cast<float>(i0);
-
-    if (i0 >= size)
-        i0 -= size;
-
-    int i1 = i0 + 1;
+    int i1 = static_cast<int>(readPos);
+    const float t = readPos - static_cast<float>(i1);
 
     if (i1 >= size)
-        i1 = 0;
+        i1 -= size;
 
-    const float delayed =
-        d.buffer[static_cast<size_t>(i0)] * (1.0f - frac)
-        + d.buffer[static_cast<size_t>(i1)] * frac;
+    const int i0 = (i1 == 0) ? size - 1 : i1 - 1;
 
-    d.lpState += dampingCoef * (delayed - d.lpState);
+    int i2 = i1 + 1;
+
+    if (i2 >= size)
+        i2 -= size;
+
+    int i3 = i2 + 1;
+
+    if (i3 >= size)
+        i3 -= size;
+
+    const float y0 = d.buffer[static_cast<size_t>(i0)];
+    const float y1 = d.buffer[static_cast<size_t>(i1)];
+    const float y2 = d.buffer[static_cast<size_t>(i2)];
+    const float y3 = d.buffer[static_cast<size_t>(i3)];
+
+    // 4-point, 3rd order Hermite interpolation between y1 and y2
+    const float c0 = y1;
+    const float c1 = 0.5f * (y2 - y0);
+    const float c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3;
+    const float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+
+    const float delayed = ((c3 * t + c2) * t + c1) * t + c0;
+
+    d.lpState += dampingCur * (delayed - d.lpState);
 
     d.buffer[static_cast<size_t>(d.writePos)] =
-        input * d.inputGain + d.feedback * d.lpState;
+        input * d.inputGainCur + d.feedbackCur * d.lpState;
 
     if (++d.writePos >= size)
         d.writePos = 0;
@@ -537,10 +657,41 @@ float ResonatorBank::processDelay(Delay& d, float input, float delayMult)
     return delayed;
 }
 
-void ResonatorBank::processStereo(float input, float& outL, float& outR)
+void ResonatorBank::processStereo(float dryInput,
+                                  float noise,
+                                  float noiseGain,
+                                  float& outL,
+                                  float& outR)
 {
+    // Smooth the parameters that would otherwise click when moved.
+    masterGainCur += paramSmooth * (masterGain - masterGainCur);
+    driveGainCur += paramSmooth * (driveGain - driveGainCur);
+    dampingCur += paramSmooth * (dampingCoef - dampingCur);
+
+    for (size_t i = 0; i < static_cast<size_t>(numResonators); ++i)
+        levelsCur[i] += paramSmooth * (levels[i] - levelsCur[i]);
+
     const float lfo = nextLfo();
     const float filterEnv = filterEnvelope.getNextSample();
+    const float ampEnv = ampEnvelope.getNextSample();
+
+    // The right channel gets the noise from about 17 ms ago, which is not
+    // correlated with the left one. Width blends between mono and that.
+    float noiseDelayed = noise;
+
+    if (! noiseBuffer.empty())
+    {
+        noiseDelayed = noiseBuffer[static_cast<size_t>(noisePos)];
+        noiseBuffer[static_cast<size_t>(noisePos)] = noise;
+
+        if (++noisePos >= static_cast<int>(noiseBuffer.size()))
+            noisePos = 0;
+    }
+
+    const float noiseR = noise + width * (noiseDelayed - noise);
+
+    const float inputL = dryInput + noise * noiseGain;
+    const float inputR = dryInput + noiseR * noiseGain;
 
     // Filter cutoff follows the LFO (+-4 octaves at full depth) and the
     // filter envelope (+-5 octaves at full amount),
@@ -556,7 +707,8 @@ void ResonatorBank::processStereo(float input, float& outL, float& outR)
         updateSvf(filterFreq * std::pow(2.0f, octaves));
     }
 
-    const float x = filterOn ? processInputFilter(input) : input;
+    const float xL = filterOn ? processInputFilter(inputL, 0) : inputL;
+    const float xR = filterOn ? processInputFilter(inputR, 1) : inputR;
 
     // Tape wow / flutter: a small pitch wobble, different on left and right.
     float multL = 1.0f;
@@ -605,21 +757,24 @@ void ResonatorBank::processStereo(float input, float& outL, float& outR)
 
     for (int i = 0; i < numResonators; ++i)
     {
-        const float level = levels[static_cast<size_t>(i)];
+        const auto n = static_cast<size_t>(i);
+        const float level = levelsCur[n];
 
-        l += processDelay(delays[0][static_cast<size_t>(i)], x, multL) * level;
-        r += processDelay(delays[1][static_cast<size_t>(i)], x, multR) * level;
+        l += processDelay(delays[0][n], xL, multL) * level;
+        r += processDelay(delays[1][n], xR, multR) * level;
     }
+
+    // Remove the slow DC drift that the resonators build up from the noise.
+    l = blockDc(l, 0);
+    r = blockDc(r, 1);
 
     // LFO to amplitude: 1.0 at the LFO top, (1 - depth) at the bottom
     const float ampGain = 1.0f - lfoAmpDepth * (0.5f - 0.5f * lfo);
 
-    const float scale = masterGain * 0.25f * ampGain;
+    const float scale = masterGainCur * 0.25f * ampGain;
 
     // Sub sine (follows the root note + glide) and click.
     float extra = 0.0f;
-
-    const float ampEnv = ampEnvelope.getNextSample();
 
     if (subLevel > 0.0f)
     {
@@ -654,8 +809,8 @@ void ResonatorBank::processStereo(float input, float& outL, float& outR)
         clickEnv *= clickCoef;
     }
 
-    // Soft saturation; dividing by driveGain keeps quiet signals at the
-    // same level, only the louder parts get squashed.
-    outL = std::tanh((l * scale + extra) * driveGain) / driveGain;
-    outR = std::tanh((r * scale + extra) * driveGain) / driveGain;
+    // Anti-aliased soft saturation; dividing by the drive gain keeps quiet
+    // signals at the same level, only the louder parts get squashed.
+    outL = saturate((l * scale + extra) * driveGainCur, 0) / driveGainCur;
+    outR = saturate((r * scale + extra) * driveGainCur, 1) / driveGainCur;
 }
