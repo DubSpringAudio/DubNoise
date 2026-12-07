@@ -52,6 +52,15 @@ void ResonatorBank::prepare(double sampleRate)
 
     filterEnvelope.setSampleRate(sampleRate);
     filterEnvelope.reset();
+        ampEnvelope.setSampleRate(sampleRate);
+    ampEnvelope.reset();
+
+    // Click decays with a 6 ms time constant.
+    clickCoef = std::exp(
+        -1.0f / (0.006f * static_cast<float>(sampleRate)));
+
+    clickEnv = 0.0f;
+    clickLp = 0.0f;
 
     // Forces setGlide() to recalculate at the new sample rate.
     glideAmount = -1.0f;
@@ -274,12 +283,51 @@ void ResonatorBank::setFilterEnv(float amount,
     p.sustain = sustain;
     p.release = release;
 
-    filterEnvelope.setParameters(p);
+    void ResonatorBank::setSub(float level, int octave)
+{
+    subLevel = juce::jlimit(0.0f, 1.0f, level);
+    subOctave = juce::jlimit(0, 2, octave);
+}
+
+void ResonatorBank::setClick(float level, float tone)
+{
+    clickLevel = juce::jlimit(0.0f, 1.0f, level);
+
+    // Tone 0..1 -> 500 Hz .. 8 kHz lowpass on the click noise
+    const float fc = 500.0f * std::pow(16.0f, juce::jlimit(0.0f, 1.0f, tone));
+
+    clickLpCoef = 1.0f - std::exp(
+        -juce::MathConstants<float>::twoPi * fc
+        / static_cast<float>(currentSampleRate));
+}
+
+void ResonatorBank::setAmpEnvelope(float attack,
+                                   float decay,
+                                   float sustain,
+                                   float release)
+{
+    CurvedEnvelope::Parameters p;
+    p.attack = attack;
+    p.decay = decay;
+    p.sustain = sustain;
+    p.release = release;
+
+    ampEnvelope.setParameters(p);
 }
 
 void ResonatorBank::noteOn()
 {
     filterEnvelope.noteOn();
+    ampEnvelope.noteOn();
+
+    clickEnv = 1.0f;
+    clickLp = 0.0f;
+}
+
+void ResonatorBank::noteOff()
+{
+    filterEnvelope.noteOff();
+    ampEnvelope.noteOff();
 }
 
 void ResonatorBank::noteOff()
@@ -565,8 +613,43 @@ void ResonatorBank::processStereo(float input, float& outL, float& outR)
 
     const float scale = masterGain * 0.25f * ampGain;
 
+        // Sub sine (follows the root note + glide) and click.
+    float extra = 0.0f;
+
+    const float ampEnv = ampEnvelope.getNextSample();
+
+    if (subLevel > 0.0f)
+    {
+        const float targetFreq =
+            440.0f
+            * std::pow(2.0f, (static_cast<float>(rootNote) - 69.0f) / 12.0f)
+            * static_cast<float>(1 << subOctave);
+
+        subFreq += (targetFreq - subFreq) * delaySmoothing;
+
+        subPhase += static_cast<double>(subFreq) / currentSampleRate;
+
+        if (subPhase >= 1.0)
+            subPhase -= 1.0;
+
+        extra += 0.5f * subLevel * ampEnv
+                 * std::sin(juce::MathConstants<float>::twoPi
+                            * static_cast<float>(subPhase));
+    }
+
+    if (clickLevel > 0.0f && clickEnv > 0.0001f)
+    {
+        const float n = rng.nextFloat() * 2.0f - 1.0f;
+
+        clickLp += clickLpCoef * (n - clickLp);
+
+        extra += 0.5f * clickLevel * clickEnv * clickLp;
+
+        clickEnv *= clickCoef;
+    }
+
     // Soft saturation; dividing by driveGain keeps quiet signals at the
     // same level, only the louder parts get squashed.
-    outL = std::tanh(l * scale * driveGain) / driveGain;
-    outR = std::tanh(r * scale * driveGain) / driveGain;
+    outL = std::tanh((l * scale + extra) * driveGain) / driveGain;
+    outR = std::tanh((r * scale + extra) * driveGain) / driveGain;
 }
