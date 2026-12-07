@@ -7,7 +7,8 @@
 
 // Comb-filter resonator bank (Ableton Resonator style), stereo,
 // with a modulatable input filter (LFO + filter envelope), voicings,
-// tempo-synced LFO, tape style wow / flutter / drive and glide.
+// tempo-synced LFO, tape style wow / flutter / drive, glide,
+// and a sub + click layer.
 class ResonatorBank
 {
 public:
@@ -66,6 +67,7 @@ public:
 
     // 0..1: how slowly the resonators glide between notes (0 = fast)
     void setGlide(float amount);
+
     // Sub sine and click layer (instrument mode): level 0..1, sub octave 0..2
     void setSub(float level, int octave);
     void setClick(float level, float tone);
@@ -83,7 +85,7 @@ public:
                       float sustain,
                       float release);
 
-    // Note events trigger the filter envelope
+    // Note events trigger the envelopes and the click
     void noteOn();
     void noteOff();
 
@@ -128,6 +130,7 @@ private:
     // Filter envelope
     CurvedEnvelope filterEnvelope;
     float filterEnvAmount = 0.0f;
+
     // Amp envelope copy (for the sub), sub oscillator, click
     CurvedEnvelope ampEnvelope;
     float subLevel = 0.0f;
