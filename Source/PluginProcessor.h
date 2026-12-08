@@ -41,7 +41,7 @@ public:
     void setStateInformation(const void* data, int sizeInBytes) override;
 
     juce::AudioProcessorValueTreeState parameters;
-
+    std::atomic<float> outLevel { 0.0f };
 private:
     NoiseGenerator noiseGenerator;
     ResonatorBank resonatorBank;
