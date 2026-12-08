@@ -1,311 +1,847 @@
 #include "PluginEditor.h"
 
-DubNoiseAudioProcessorEditor::DubNoiseAudioProcessorEditor(
-    DubNoiseAudioProcessor& processor)
-    : AudioProcessorEditor(&processor),
-      audioProcessor(processor)
+namespace
 {
-    setSize(760, 520);
+using juce::Colour;
+using juce::Graphics;
+using juce::Rectangle;
+using Show = std::function<void(const juce::String&)>;
+using RP = juce::RangedAudioParameter;
 
-    titleLabel.setText("DUBNOISE", juce::dontSendNotification);
-    titleLabel.setFont(juce::Font(32.0f, juce::Font::bold));
-    titleLabel.setColour(
-        juce::Label::textColourId,
-        juce::Colour(0xffe6d5b8));
-    titleLabel.setJustificationType(juce::Justification::centred);
-    addAndMakeVisible(titleLabel);
+// Everything is designed in a 1590 x 989 space and scaled to the window.
+constexpr float kW = 1590.0f, kH = 989.0f;
 
-    subtitleLabel.setText(
-        "NOISE  /  RESONATOR  /  DUB",
-        juce::dontSendNotification);
-    subtitleLabel.setFont(juce::Font(12.0f));
-    subtitleLabel.setColour(
-        juce::Label::textColourId,
-        juce::Colour(0xff8e9995));
-    subtitleLabel.setJustificationType(juce::Justification::centred);
-    addAndMakeVisible(subtitleLabel);
+const Colour kAmber(0xffffa83a), kCream(0xffe9dcb8), kDim(0xffb4a888);
+const Rectangle<float> kLcd(668, 76, 354, 57), kLcd2(730, 585, 160, 43);
+const Rectangle<float> kDial(1214, 46, 228, 104);
+const float kPx = 1328.0f, kPy = 160.0f;   // VU needle pivot
 
-    setupSlider(noiseLevelSlider, noiseLevelLabel, "NOISE");
-    setupSlider(decaySlider, decayLabel, "DECAY");
-    setupSlider(colorSlider, colorLabel, "COLOR");
-    setupSlider(gainSlider, gainLabel, "GAIN");
-    setupSlider(attackSlider, attackLabel, "ATTACK");
-    setupSlider(releaseSlider, releaseLabel, "RELEASE");
-    setupSlider(mixSlider, mixLabel, "MIX");
-    setupSlider(widthSlider, widthLabel, "WIDTH");
-    setupSlider(filterFreqSlider, filterFreqLabel, "FREQ");
+juce::String u8(const char* s) { return juce::String(juce::CharPointer_UTF8(s)); }
 
-    // Width shown as percent, filter frequency in Hz
-    widthSlider.textFromValueFunction = [](double value)
+juce::Font fnt(float h, bool bold = true, float hs = 0.82f, float kern = 0.05f,
+               bool italic = false)
+{
+    juce::Font f(juce::FontOptions(
+        h, (bold ? juce::Font::bold : 0) | (italic ? juce::Font::italic : 0)));
+    f.setHorizontalScale(hs);
+    f.setExtraKerningFactor(kern);
+    return f;
+}
+
+float textWidth(const juce::Font& f, const juce::String& s)
+{
+    juce::GlyphArrangement ga;
+    ga.addLineOfText(f, s, 0, 0);
+    return ga.getBoundingBox(0, -1, true).getWidth();
+}
+
+void txt(Graphics& g, const juce::String& s, Rectangle<float> r, const juce::Font& f,
+         Colour c, juce::Justification j = juce::Justification::centred)
+{
+    g.setFont(f);
+    g.setColour(c);
+    g.drawText(s, r, j, false);
+}
+
+void glowTxt(Graphics& g, const juce::String& s, Rectangle<float> r, const juce::Font& f,
+             Colour c, juce::Justification j = juce::Justification::centred)
+{
+    for (int i = 0; i < 4; ++i)
+        txt(g, s, r.translated(i & 1 ? 1.5f : -1.5f, i & 2 ? 1.5f : -1.5f), f,
+            c.withAlpha(0.17f), j);
+
+    txt(g, s, r, f, c, j);
+}
+
+// ---------------------------------------------------------------- parts
+
+void screw(Graphics& g, float x, float y, float r, float rot)
+{
+    g.setColour(juce::Colours::black.withAlpha(0.55f));
+    g.fillEllipse(x - r, y - r + 1.5f, 2 * r, 2 * r);
+    g.setGradientFill(juce::ColourGradient(Colour(0xffa6a193), x - r * 0.6f, y - r * 0.6f,
+                                           Colour(0xff2b2924), x + r, y + r, true));
+    g.fillEllipse(x - r, y - r, 2 * r, 2 * r);
+    g.setColour(Colour(0xff0f0d0a));
+    g.drawLine(x - std::cos(rot) * r * 0.75f, y - std::sin(rot) * r * 0.75f,
+               x + std::cos(rot) * r * 0.75f, y + std::sin(rot) * r * 0.75f, 1.8f);
+}
+
+void panel(Graphics& g, Rectangle<float> r, const juce::String& title, juce::Random& rnd)
+{
+    g.setColour(juce::Colours::black.withAlpha(0.45f));
+    g.fillRoundedRectangle(r.translated(0, 4).expanded(2), 10);
+    g.setGradientFill(juce::ColourGradient(Colour(0xff3a372f), r.getX(), r.getY(),
+                                           Colour(0xff211f1b), r.getX(), r.getBottom(), false));
+    g.fillRoundedRectangle(r, 9);
+
+    for (int i = 0; i < 260; ++i)
     {
-        return juce::String(juce::roundToInt(value * 100.0)) + " %";
+        g.setColour((rnd.nextBool() ? juce::Colours::white : juce::Colours::black)
+                        .withAlpha(0.03f + rnd.nextFloat() * 0.07f));
+        g.fillRect(r.getX() + rnd.nextFloat() * r.getWidth(),
+                   r.getY() + rnd.nextFloat() * r.getHeight(),
+                   1.0f + rnd.nextFloat() * 2.5f, 1.0f);
+    }
+
+    g.setColour(Colour(0x28ffffff));
+    g.drawRoundedRectangle(r.reduced(1.5f), 9, 1.3f);
+    g.setColour(juce::Colours::black.withAlpha(0.7f));
+    g.drawRoundedRectangle(r, 9, 1.8f);
+
+    for (float fx : { 0.0f, 1.0f })
+        for (float fy : { 0.0f, 1.0f })
+            screw(g, r.getX() + 16 + fx * (r.getWidth() - 32),
+                  r.getY() + 16 + fy * (r.getHeight() - 32), 7, rnd.nextFloat() * 3);
+
+    const auto f = fnt(25, true, 0.9f, 0.2f);
+    const float tw = textWidth(f, title);
+    txt(g, title, { r.getX() + 36, r.getY() + 8, tw + 10, 32 }, f, kAmber,
+        juce::Justification::centredLeft);
+    g.setColour(kAmber.withAlpha(0.4f));
+    g.drawLine(r.getX() + 36 + tw + 18, r.getY() + 25, r.getRight() - 34, r.getY() + 25, 1.2f);
+}
+
+void ticks(Graphics& g, float cx, float cy, float R)
+{
+    for (int i = 0; i <= 10; ++i)
+    {
+        const float a = juce::degreesToRadians(-135.0f + 27.0f * (float) i);
+        const float s = std::sin(a), c = -std::cos(a);
+        const float r1 = R + 6, r2 = R + ((i % 5 == 0) ? 17.0f : 12.0f);
+
+        g.setColour(kAmber.withAlpha(0.22f));
+        g.drawLine(cx + s * r1, cy + c * r1, cx + s * r2, cy + c * r2, 5.0f);
+        g.setColour(kAmber.withAlpha(0.9f));
+        g.drawLine(cx + s * r1, cy + c * r1, cx + s * r2, cy + c * r2, 2.2f);
+    }
+}
+
+void drawKnob(Graphics& g, float cx, float cy, float R, float n)
+{
+    for (int i = 0; i < 6; ++i)
+    {
+        const float e = (float) i * 2.2f;
+        g.setColour(juce::Colours::black.withAlpha(0.13f));
+        g.fillEllipse(cx - R - e, cy - R - e + R * 0.16f, 2 * (R + e), 2 * (R + e));
+    }
+
+    g.setGradientFill(juce::ColourGradient(Colour(0xff55514a), cx - R, cy - R,
+                                           Colour(0xff12100d), cx + R, cy + R, false));
+    g.fillEllipse(cx - R, cy - R, 2 * R, 2 * R);
+
+    // knurled edge
+    for (int i = 0; i < 48; ++i)
+    {
+        const float a = (float) i * juce::MathConstants<float>::twoPi / 48.0f;
+        const float s = std::sin(a), c = std::cos(a);
+        g.setColour(juce::Colours::black.withAlpha(0.45f));
+        g.drawLine(cx + s * R * 0.83f, cy - c * R * 0.83f,
+                   cx + s * R * 0.97f, cy - c * R * 0.97f, R * 0.05f);
+    }
+
+    // brushed metal top
+    const float fr = R * 0.78f;
+    g.setGradientFill(juce::ColourGradient(Colour(0xffa39a8b), cx - fr * 0.35f, cy - fr * 0.45f,
+                                           Colour(0xff1d1a16), cx + fr * 0.6f, cy + fr * 0.8f, true));
+    g.fillEllipse(cx - fr, cy - fr, 2 * fr, 2 * fr);
+
+    for (int k = 1; k <= 5; ++k)
+    {
+        const float rr = fr * (float) k / 6.0f;
+        g.setColour(juce::Colours::white.withAlpha(0.05f));
+        g.drawEllipse(cx - rr, cy - rr, 2 * rr, 2 * rr, 1.0f);
+    }
+
+    g.setColour(juce::Colours::white.withAlpha(0.25f));
+    g.drawEllipse(cx - fr, cy - fr, 2 * fr, 2 * fr, 1.5f);
+
+    // pointer
+    const float a = juce::degreesToRadians(-135.0f + 270.0f * n);
+    const float s = std::sin(a), c = -std::cos(a);
+    g.setColour(kAmber.withAlpha(0.28f));
+    g.drawLine(cx + s * R * 0.2f, cy + c * R * 0.2f, cx + s * R * 0.74f, cy + c * R * 0.74f, R * 0.17f);
+    g.setColour(kAmber);
+    g.drawLine(cx + s * R * 0.2f, cy + c * R * 0.2f, cx + s * R * 0.74f, cy + c * R * 0.74f, R * 0.075f);
+}
+
+void drawSlot(Graphics& g, Rectangle<float> r)
+{
+    const float rad = juce::jmin(r.getWidth(), r.getHeight()) * 0.45f;
+    g.setColour(Colour(0x30ffffff));
+    g.drawRoundedRectangle(r.expanded(1.5f), rad, 1.2f);
+    g.setColour(Colour(0xff060504));
+    g.fillRoundedRectangle(r, rad);
+}
+
+void drawCap(Graphics& g, Rectangle<float> r)
+{
+    g.setColour(juce::Colours::black.withAlpha(0.55f));
+    g.fillRoundedRectangle(r.translated(0, 3).expanded(1), r.getHeight() * 0.2f);
+
+    juce::ColourGradient cg(Colour(0xfff2e2b8), r.getX(), r.getY(),
+                            Colour(0xff7d6540), r.getX(), r.getBottom(), false);
+    cg.addColour(0.45, Colour(0xffc9ad76));
+    g.setGradientFill(cg);
+    g.fillRoundedRectangle(r, r.getHeight() * 0.2f);
+
+    g.setColour(Colour(0xff2a1f10));
+    g.drawRoundedRectangle(r, r.getHeight() * 0.2f, 1.3f);
+
+    for (float f : { 0.42f, 0.6f })
+    {
+        g.setColour(Colour(0x66000000));
+        g.drawLine(r.getX() + r.getWidth() * 0.1f, r.getY() + r.getHeight() * f,
+                   r.getRight() - r.getWidth() * 0.1f, r.getY() + r.getHeight() * f, 1.4f);
+    }
+
+    g.setColour(Colour(0x66ffffff));
+    g.drawLine(r.getX() + 4, r.getY() + 2, r.getRight() - 4, r.getY() + 2, 1.2f);
+}
+
+void drawPill(Graphics& g, Rectangle<float> r, const juce::String& label, bool on)
+{
+    if (on)
+    {
+        g.setColour(kAmber.withAlpha(0.22f));
+        g.fillRoundedRectangle(r.expanded(5), 10);
+    }
+
+    g.setGradientFill(juce::ColourGradient(on ? Colour(0xffffc065) : Colour(0xff1f1c17), r.getX(), r.getY(),
+                                           on ? Colour(0xffe6881f) : Colour(0xff0f0d0a), r.getX(), r.getBottom(), false));
+    g.fillRoundedRectangle(r, 6);
+    g.setColour(on ? Colour(0xffffd28a) : Colour(0xff3d372d));
+    g.drawRoundedRectangle(r, 6, 1.6f);
+
+    txt(g, label, r, fnt(r.getHeight() * 0.5f, true, 0.85f, 0.08f),
+        on ? Colour(0xff2a1704) : kDim);
+}
+
+float dbToAngle(float db)
+{
+    static const float D[] = { -20, -10, -7, -5, -3, 0, 3 };
+    static const float A[] = { -50, -36, -26, -15, 2, 17, 34 };
+
+    if (db <= D[0]) return A[0];
+    if (db >= D[6]) return A[6];
+
+    for (int i = 0; i < 6; ++i)
+        if (db <= D[i + 1])
+            return A[i] + (A[i + 1] - A[i]) * (db - D[i]) / (D[i + 1] - D[i]);
+
+    return A[6];
+}
+
+// ---------------------------------------------------------------- tables
+
+struct KnobDef { const char* id; const char* name; float cx, cy, R; const char* lo; const char* hi; };
+
+const KnobDef kKnobs[] =
+{
+    { "noiseLevel", "NOISE",   160, 359, 46, "0", "100" },
+    { "subLevel",   "SUB",     293, 359, 46, "0", "100" },
+    { "click",      "CLICK",   426, 360, 46, "0", "100" },
+    { "decay",      "DECAY",   605, 358, 52, "0.15s", "15s" },
+    { "color",      "COLOR",   748, 360, 50, "0", "100" },
+    { "filterFreq", "FREQ",   1210, 358, 52, "20Hz", "5kHz" },
+    { "fenvAmount", "ENV AMT", 1415, 359, 48, "-100", "+100" },
+    { "lfoRate",    "RATE",    693, 712, 46, "0.05", "20Hz" },
+    { "lfoToAmp",   "AMP",     813, 713, 43, "0", "100" },
+    { "lfoToFilter","FILT",    939, 712, 46, "0", "100" },
+    { "wow",        "WOW",    1123, 599, 46, "0", "100" },
+    { "flutter",    "FLUTTER", 1275, 593, 48, "0", "100" },
+    { "drive",      "DRIVE",  1425, 597, 46, "0", "100" }
+};
+
+struct SlideDef { const char* id; const char* name; Rectangle<float> slot; const char* lo; const char* mid; const char* hi; };
+
+const SlideDef kSlides[] =
+{
+    { "transpose",  "TRANSPOSE", { 833, 349, 91, 33 },   "-36", "0", "+36" },
+    { "glide",      "GLIDE",     { 957, 349, 93, 33 },   "0",   "",  "100" },
+    { "width",      "WIDTH",     { 1074, 731, 94, 29 },  "0",   "",  "100" },
+    { "masterGain", "GAIN",      { 1226, 731, 92, 29 },  "-24", "",  "+12" },
+    { "mix",        "MIX",       { 1379, 731, 92, 29 },  "0",   "",  "100" }
+};
+
+struct FadeDef { const char* id; const char* letter; float x; };
+
+const FadeDef kFades[] =
+{
+    { "attack", "A", 124 },      { "envDecay", "D", 183 },
+    { "sustain", "S", 246 },     { "release", "R", 305 },
+    { "fenvAttack", "A", 380 },  { "fenvDecay", "D", 436 },
+    { "fenvSustain", "S", 492 }, { "fenvRelease", "R", 548 }
+};
+
+struct PillDef { const char* id; const char* name; std::vector<juce::String> labels; std::vector<Rectangle<float>> rects; };
+
+const std::vector<PillDef>& pillDefs()
+{
+    static const std::vector<PillDef> d =
+    {
+        { "noiseType", "NOISE", { "WHITE", "PINK", "BROWN" },
+          { { 100, 228, 118, 40 }, { 226, 228, 120, 40 }, { 354, 228, 120, 40 } } },
+        { "voicing", "VOICING", { "DEEP", "HOLLOW", "METAL", "WIDE", "DUB", "CUSTOM" },
+          { { 543, 227, 86, 38 }, { 636, 227, 78, 38 }, { 721, 227, 76, 38 },
+            { 804, 227, 76, 38 }, { 886, 227, 71, 38 }, { 965, 227, 87, 38 } } },
+        { "filterType", "FILTER", { "LOW", "HIGH", "NOTCH" },
+          { { 1123, 227, 109, 38 }, { 1240, 227, 122, 38 }, { 1372, 227, 120, 38 } } },
+        { "lfoShape", "LFO", { "SIN", "TRI", "SQR", "SAW", "RND" },
+          { { 634, 540, 62, 35 }, { 704, 540, 64, 35 }, { 776, 540, 62, 35 },
+            { 846, 540, 66, 35 }, { 921, 540, 65, 35 } } }
+    };
+    return d;
+}
+
+juce::String idleText(juce::AudioProcessorValueTreeState& a)
+{
+    static const char* names[] = { "BERLIN DEEP", "HOLLOW", "METAL", "WIDE", "DUB", "CUSTOM" };
+    int i = 0;
+
+    if (auto* p = a.getParameter("voicing"))
+        i = juce::jlimit(0, 5, juce::roundToInt(p->convertFrom0to1(p->getValue())));
+
+    return juce::String::formatted("%02d - ", i + 1) + names[i];
+}
+
+juce::String lfoText(juce::AudioProcessorValueTreeState& a)
+{
+    auto* sy = a.getParameter("lfoSync");
+    auto* dv = a.getParameter("lfoDiv");
+    auto* rt = a.getParameter("lfoRate");
+
+    if (sy == nullptr || dv == nullptr || rt == nullptr)
+        return {};
+
+    if (sy->getValue() > 0.5f)
+        return u8("SYNC \xC2\xB7 ") + dv->getCurrentValueAsText().toUpperCase();
+
+    return "FREE " + juce::String(rt->convertFrom0to1(rt->getValue()), 1) + " HZ";
+}
+
+// ---------------------------------------------------------------- controls
+
+struct Ctl : juce::Component
+{
+    enum Kind { Knob, HSlide, VFade };
+
+    Ctl(RP& prm, Kind k, juce::String nm, Rectangle<float> sb, float r, Show s)
+        : p(prm), kind(k), name(std::move(nm)), src(sb), R(r), show(std::move(s)),
+          att(prm, [this](float) { repaint(); })
+    {
+        att.sendInitialUpdate();
+        setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    }
+
+    void paint(Graphics& g) override
+    {
+        g.addTransform(juce::AffineTransform::scale(getWidth() / src.getWidth()));
+
+        const float n = p.getValue(), w = src.getWidth(), h = src.getHeight();
+
+        if (kind == Knob)
+        {
+            drawKnob(g, w * 0.5f, h * 0.5f, R, n);
+        }
+        else if (kind == HSlide)
+        {
+            const Rectangle<float> hs(0, 0, w, h);
+            g.setGradientFill(juce::ColourGradient(Colour(0xff3d3a33), 0, 0, Colour(0xff15130f), 0, h, false));
+            g.fillRoundedRectangle(hs, 9);
+            g.setColour(Colour(0x30ffffff));
+            g.drawRoundedRectangle(hs.reduced(1), 9, 1.2f);
+
+            const auto sl = hs.reduced(5);
+            drawSlot(g, sl);
+
+            const float cw = 36;
+            drawCap(g, { sl.getX() + 2 + n * (sl.getWidth() - 4 - cw), sl.getY() + 2, cw, sl.getHeight() - 4 });
+        }
+        else
+        {
+            const float cx = w * 0.5f, capH = 26;
+            const Rectangle<float> sl(cx - 8.5f, 5, 17, h - 10);
+            drawSlot(g, sl);
+
+            const float travel = sl.getHeight() - capH - 4;
+            const float cy = sl.getBottom() - 2 - capH * 0.5f - n * travel;
+            const float bot = sl.getBottom() - 5;
+
+            g.setColour(kAmber.withAlpha(0.28f));
+            g.fillRoundedRectangle(cx - 3.5f, cy, 7, bot - cy, 3);
+            g.setColour(kAmber.withAlpha(0.9f));
+            g.fillRoundedRectangle(cx - 1.2f, cy, 2.4f, bot - cy, 1.2f);
+
+            drawCap(g, { cx - 21, cy - capH * 0.5f, 42, capH });
+        }
+    }
+
+    void mouseDown(const juce::MouseEvent&) override
+    {
+        att.beginGesture();
+        startN = p.getValue();
+    }
+
+    void mouseDrag(const juce::MouseEvent& e) override
+    {
+        const float fine = e.mods.isShiftDown() ? 0.2f : 1.0f;
+        float d = 0.0f;
+
+        if (kind == HSlide)      d = (float) e.getDistanceFromDragStartX() / ((float) getWidth() * 1.5f);
+        else if (kind == VFade)  d = -(float) e.getDistanceFromDragStartY() / ((float) getHeight() * 0.85f);
+        else                     d = -(float) e.getDistanceFromDragStartY() / 220.0f;
+
+        setNorm(startN + d * fine, true);
+    }
+
+    void mouseUp(const juce::MouseEvent&) override { att.endGesture(); }
+
+    void mouseDoubleClick(const juce::MouseEvent&) override
+    {
+        setNorm(p.getDefaultValue(), false);
+    }
+
+    void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& w) override
+    {
+        setNorm(p.getValue() + w.deltaY * 0.08f, false);
+    }
+
+private:
+    void setNorm(float n, bool partOfGesture)
+    {
+        n = juce::jlimit(0.0f, 1.0f, n);
+
+        if (partOfGesture) att.setValueAsPartOfGesture(p.convertFrom0to1(n));
+        else               att.setValueAsCompleteGesture(p.convertFrom0to1(n));
+
+        show(name + "  " + p.getCurrentValueAsText());
+    }
+
+    RP& p;
+    Kind kind;
+    juce::String name;
+    Rectangle<float> src;
+    float R, startN = 0.0f;
+    Show show;
+    juce::ParameterAttachment att;
+};
+
+struct Pills : juce::Component
+{
+    Pills(RP& prm, std::vector<juce::String> l, std::vector<Rectangle<float>> r,
+          Rectangle<float> sb, juce::String nm, Show s)
+        : p(prm), labels(std::move(l)), rects(std::move(r)), src(sb), name(std::move(nm)),
+          show(std::move(s)), att(prm, [this](float) { repaint(); })
+    {
+        att.sendInitialUpdate();
+        setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    }
+
+    int cur() const { return juce::roundToInt(p.convertFrom0to1(p.getValue())); }
+
+    void paint(Graphics& g) override
+    {
+        g.addTransform(juce::AffineTransform::scale(getWidth() / src.getWidth()));
+
+        for (size_t i = 0; i < rects.size(); ++i)
+            drawPill(g, rects[i].translated(-src.getX(), -src.getY()), labels[i], (int) i == cur());
+    }
+
+    void mouseDown(const juce::MouseEvent& e) override
+    {
+        const auto pt = e.position * (src.getWidth() / (float) getWidth());
+
+        for (size_t i = 0; i < rects.size(); ++i)
+            if (rects[i].translated(-src.getX(), -src.getY()).contains(pt))
+            {
+                att.setValueAsCompleteGesture((float) i);
+                show(name + "  " + labels[i]);
+            }
+    }
+
+private:
+    RP& p;
+    std::vector<juce::String> labels;
+    std::vector<Rectangle<float>> rects;
+    Rectangle<float> src;
+    juce::String name;
+    Show show;
+    juce::ParameterAttachment att;
+};
+
+// ---------------------------------------------------------------- scene
+
+void wood(Graphics& g, Rectangle<float> r, juce::Random& rnd)
+{
+    g.setGradientFill(juce::ColourGradient(Colour(0xff4a2a15), r.getX(), 0, Colour(0xff6a4022), r.getRight(), 0, false));
+    g.fillRect(r);
+
+    for (int i = 0; i < 70; ++i)
+    {
+        float x0 = r.getX() + rnd.nextFloat() * r.getWidth();
+        g.setColour((rnd.nextBool() ? Colour(0xff1c0e05) : Colour(0xffa8703f))
+                        .withAlpha(0.1f + rnd.nextFloat() * 0.18f));
+        const float lw = 0.8f + rnd.nextFloat() * 1.4f;
+
+        for (float y = r.getY(); y < r.getBottom(); y += 24)
+        {
+            const float x1 = x0 + (rnd.nextFloat() - 0.5f) * 2.6f;
+            g.drawLine(x0, y, x1, y + 24, lw);
+            x0 = x1;
+        }
+    }
+}
+
+void drawScene(Graphics& g)
+{
+    juce::Random rnd(1234);
+
+    g.fillAll(Colour(0xff120f0c));
+    wood(g, { 0, 0, 66, kH }, rnd);
+    wood(g, { kW - 66, 0, 66, kH }, rnd);
+
+    // faceplate
+    const Rectangle<float> fp(60, 8, kW - 120, kH - 16);
+    g.setGradientFill(juce::ColourGradient(Colour(0xff2d2b26), 0, 8, Colour(0xff1c1a17), 0, kH, false));
+    g.fillRect(fp);
+
+    for (int i = 0; i < 1100; ++i)
+    {
+        g.setColour((rnd.nextBool() ? juce::Colours::white : juce::Colours::black)
+                        .withAlpha(0.02f + rnd.nextFloat() * 0.04f));
+        g.fillRect(fp.getX() + rnd.nextFloat() * fp.getWidth(), fp.getY() + rnd.nextFloat() * fp.getHeight(),
+                   20.0f + rnd.nextFloat() * 160.0f, 1.0f);
+    }
+
+    g.setColour(juce::Colours::black.withAlpha(0.8f));
+    g.drawRect(fp, 3.0f);
+
+    // top bar
+    const auto tf = fnt(56, true, 0.9f, 0.12f);
+    const float w1 = textWidth(tf, "STATIC");
+    txt(g, "STATIC", { 114, 46, 400, 80 }, tf, juce::Colours::black.withAlpha(0.7f), juce::Justification::centredLeft);
+    txt(g, "STATIC", { 110, 42, 400, 80 }, tf, kCream, juce::Justification::centredLeft);
+    txt(g, "CHORD", { 110 + w1 + 22, 42, 400, 80 }, tf, kAmber, juce::Justification::centredLeft);
+    txt(g, u8("NOISE RESONATOR  \xC2\xB7  MODEL SC-1  \xC2\xB7  VST3"), { 112, 118, 500, 28 },
+        fnt(17, true, 0.9f, 0.22f), kDim, juce::Justification::centredLeft);
+
+    // preset window
+    g.setColour(Colour(0xff0a0807));
+    g.fillRoundedRectangle(kLcd.expanded(8), 10);
+    g.setGradientFill(juce::ColourGradient(Colour(0xff2a1407), 0, kLcd.getY(), Colour(0xff0e0602), 0, kLcd.getBottom(), false));
+    g.fillRoundedRectangle(kLcd, 7);
+    g.setColour(kAmber.withAlpha(0.2f));
+    g.drawRoundedRectangle(kLcd.reduced(2), 6, 3.0f);
+
+    for (bool left : { true, false })
+    {
+        const Rectangle<float> b(left ? 610.0f : 1032.0f, 78, 48, 52);
+        g.setGradientFill(juce::ColourGradient(Colour(0xff4a463f), 0, b.getY(), Colour(0xff24211c), 0, b.getBottom(), false));
+        g.fillRoundedRectangle(b, 8);
+        g.setColour(Colour(0xff0d0b09));
+        g.drawRoundedRectangle(b, 8, 1.6f);
+
+        juce::Path ch;
+        const float x = b.getX() + (left ? 30.0f : 18.0f), d = left ? -12.0f : 12.0f;
+        ch.startNewSubPath(x, b.getY() + 14);
+        ch.lineTo(x + d, b.getY() + 26);
+        ch.lineTo(x, b.getY() + 38);
+        g.setColour(kAmber.withAlpha(0.9f));
+        g.strokePath(ch, juce::PathStrokeType(4.0f));
+    }
+
+    // VU meter: bezel and dial
+    g.setColour(Colour(0xff0b0a08));
+    g.fillRoundedRectangle(1197, 32, 258, 134, 9);
+    g.setColour(Colour(0x40ffffff));
+    g.drawRoundedRectangle(1198, 33, 256, 132, 9, 1.4f);
+
+    g.saveState();
+    g.reduceClipRegion(kDial.toNearestInt());
+    g.setGradientFill(juce::ColourGradient(Colour(0xfffff1c0), kPx, 95, Colour(0xffc4a25f), kPx - 140, 30, true));
+    g.fillRect(kDial);
+
+    for (int db = -20; db <= 3; ++db)
+    {
+        const float a = juce::degreesToRadians(dbToAngle((float) db));
+        const bool major = (db == -20 || db == -10 || db == -7 || db == -5 || db == -3 || db == 0 || db == 3);
+        const float r2 = 98, r1 = r2 - (major ? 13.0f : 7.0f);
+        g.setColour(db > 0 ? Colour(0xffa8281a) : Colour(0xff2b1a0a));
+        g.drawLine(kPx + std::sin(a) * r1, kPy - std::cos(a) * r1, kPx + std::sin(a) * r2, kPy - std::cos(a) * r2, major ? 2.0f : 1.2f);
+    }
+
+    juce::Path zone;
+    zone.addCentredArc(kPx, kPy, 90, 90, 0, juce::degreesToRadians(17.0f), juce::degreesToRadians(34.0f), true);
+    g.setColour(Colour(0xffa8281a));
+    g.strokePath(zone, juce::PathStrokeType(5.0f));
+
+    static const char* vn[] = { "-20", "-10", "-7", "-5", "-3", "0", "+3" };
+    static const float vd[] = { -20, -10, -7, -5, -3, 0, 3 };
+
+    for (int i = 0; i < 7; ++i)
+    {
+        const float a = juce::degreesToRadians(dbToAngle(vd[i]));
+        txt(g, vn[i], { kPx + std::sin(a) * 76 - 20, kPy - std::cos(a) * 76 - 10, 40, 20 },
+            fnt(16, true, 0.85f, 0.0f), vd[i] > 0 ? Colour(0xffa8281a) : Colour(0xff2b1a0a));
+    }
+
+    txt(g, "VU", { kPx - 25, 112, 50, 28 }, fnt(22, true, 0.9f, 0.2f), Colour(0xff2b1a0a));
+    g.setGradientFill(juce::ColourGradient(Colour(0x30ffffff), 0, 46, Colour(0x00ffffff), 0, 100, false));
+    g.fillRect(kDial);
+    g.restoreState();
+
+    // status lamp
+    g.setGradientFill(juce::ColourGradient(Colour(0x66ffa83a), 1497, 106, Colour(0x00ffa83a), 1497, 140, true));
+    g.fillEllipse(1457, 66, 80, 80);
+    g.setGradientFill(juce::ColourGradient(Colour(0xffffd58a), 1493, 101, Colour(0xff8a3d08), 1507, 118, true));
+    g.fillEllipse(1483, 92, 28, 28);
+
+    // panels
+    panel(g, { 70, 180, 427, 292 }, "SOURCE", rnd);
+    panel(g, { 515, 180, 567, 292 }, "RESONATOR", rnd);
+    panel(g, { 1100, 180, 422, 292 }, "INPUT FILTER", rnd);
+    panel(g, { 60, 492, 538, 363 }, "ENVELOPES", rnd);
+    panel(g, { 617, 492, 393, 363 }, "LFO", rnd);
+    panel(g, { 1027, 490, 495, 365 }, u8("TAPE \xC2\xB7 OUTPUT"), rnd);
+
+    // knobs: ticks, scale numbers, names
+    for (const auto& k : kKnobs)
+    {
+        ticks(g, k.cx, k.cy, k.R);
+        const auto sf = fnt(17, false, 0.85f, 0.0f);
+        txt(g, k.lo, { k.cx - k.R * 1.15f, k.cy + k.R * 0.7f, 60, 22 }, sf, kDim);
+        txt(g, k.hi, { k.cx + k.R * 0.55f, k.cy + k.R * 0.7f, 60, 22 }, sf, kDim);
+        txt(g, k.name, { k.cx - 70, k.cy + k.R + 18, 140, 30 }, fnt(24, true, 0.88f, 0.1f), kCream);
+    }
+
+    // sliders
+    for (const auto& s : kSlides)
+    {
+        const auto hb = s.slot.expanded(5);
+        const float mx = hb.getCentreX();
+
+        for (int i = -1; i <= 1; ++i)
+        {
+            g.setColour(kAmber.withAlpha(0.55f));
+            g.drawLine(mx + (float) i * hb.getWidth() * 0.42f, hb.getY() - 6, mx + (float) i * hb.getWidth() * 0.46f, hb.getY() - 16, 2.0f);
+        }
+
+        const auto sf = fnt(17, false, 0.85f, 0.0f);
+        txt(g, s.lo, { hb.getX() - 20, hb.getBottom() + 8, 50, 22 }, sf, kDim);
+        txt(g, s.mid, { mx - 25, hb.getBottom() + 8, 50, 22 }, sf, kDim);
+        txt(g, s.hi, { hb.getRight() - 30, hb.getBottom() + 8, 50, 22 }, sf, kDim);
+        txt(g, s.name, { mx - 80, hb.getBottom() + 28, 160, 30 }, fnt(24, true, 0.88f, 0.1f), kCream);
+    }
+
+    for (float lx : { 879.0f, 1003.0f })
+    {
+        g.setGradientFill(juce::ColourGradient(Colour(0x66ffa83a), lx, 318, Colour(0x00ffa83a), lx, 336, true));
+        g.fillEllipse(lx - 18, 300, 36, 36);
+        g.setGradientFill(juce::ColourGradient(Colour(0xffffd58a), lx - 2, 316, Colour(0xffa8581a), lx + 6, 326, true));
+        g.fillEllipse(lx - 7, 311, 14, 14);
+    }
+
+    // faders
+    txt(g, "AMP", { 164, 530, 100, 26 }, fnt(22, true, 0.88f, 0.15f), kCream);
+    txt(g, "FILTER", { 413, 530, 100, 26 }, fnt(22, true, 0.88f, 0.15f), kCream);
+
+    for (const auto& f : kFades)
+    {
+        g.setColour(kAmber.withAlpha(0.25f));
+
+        for (float y = 600; y < 810; y += 50)
+        {
+            g.drawLine(f.x - 22, y, f.x - 12, y, 1.2f);
+            g.drawLine(f.x + 12, y, f.x + 22, y, 1.2f);
+        }
+
+        txt(g, f.letter, { f.x - 20, 818, 40, 28 }, fnt(22, true, 0.9f, 0.0f), kCream);
+    }
+
+    // LFO display, tape / output divider
+    g.setColour(Colour(0xff0a0807));
+    g.fillRoundedRectangle(kLcd2.expanded(5), 8);
+    g.setGradientFill(juce::ColourGradient(Colour(0xff2a1407), 0, kLcd2.getY(), Colour(0xff0e0602), 0, kLcd2.getBottom(), false));
+    g.fillRoundedRectangle(kLcd2, 6);
+    g.setColour(kAmber.withAlpha(0.2f));
+    g.drawRoundedRectangle(kLcd2.reduced(2), 5, 2.0f);
+
+    g.setColour(Colour(0xff4d483c));
+    g.drawLine(1050, 693, 1500, 693, 1.6f);
+
+    // bottom bar
+    const Rectangle<float> bb(60, 872, kW - 120, 98);
+    g.setGradientFill(juce::ColourGradient(Colour(0xff34312a), 0, bb.getY(), Colour(0xff1d1b17), 0, bb.getBottom(), false));
+    g.fillRoundedRectangle(bb, 8);
+    g.setColour(juce::Colours::black.withAlpha(0.7f));
+    g.drawRoundedRectangle(bb, 8, 1.8f);
+
+    for (float fx : { 0.0f, 1.0f })
+        for (float fy : { 0.0f, 1.0f })
+            screw(g, bb.getX() + 18 + fx * (bb.getWidth() - 36), bb.getY() + 18 + fy * (bb.getHeight() - 36), 7, rnd.nextFloat() * 3);
+
+    txt(g, "Static Chord", { 120, 890, 340, 62 }, fnt(52, false, 0.95f, 0.02f, true), Colour(0xffa97a3d), juce::Justification::centredLeft);
+    txt(g, "ANALOG RESONATOR SYNTHESIZER", { 520, 905, 640, 34 }, fnt(19, true, 0.9f, 0.35f), kDim);
+
+    g.setGradientFill(juce::ColourGradient(Colour(0xffb08a4a), 0, 899, Colour(0xff6d5226), 0, 943, false));
+    g.fillRoundedRectangle(1380, 899, 104, 44, 6);
+    g.setColour(Colour(0xff2a1f10));
+    g.drawRoundedRectangle(1380, 899, 104, 44, 6, 1.4f);
+    txt(g, "v1.0.0", { 1380, 899, 104, 44 }, fnt(22, true, 0.9f, 0.1f), Colour(0xff2a1f10));
+
+    g.setColour(Colour(0xff0a0807));
+    g.fillRoundedRectangle(1130, 888, 230, 72, 14);
+
+    for (int i = 0; i < 3; ++i)
+    {
+        const float x = 1170.0f + (float) i * 60.0f;
+        g.setGradientFill(juce::ColourGradient(Colour(0x55ffa83a), x, 924, Colour(0x00ffa83a), x, 960, true));
+        g.fillEllipse(x - 30, 892, 60, 64);
+        g.setGradientFill(juce::ColourGradient(Colour(0xffffd58a), x, 900, Colour(0xffc4601a), x, 950, false));
+        g.fillRoundedRectangle(x - 7, 900, 14, 48, 6);
+    }
+
+    // vignette
+    g.setGradientFill(juce::ColourGradient(juce::Colours::transparentBlack, kW * 0.5f, kH * 0.5f,
+                                           juce::Colours::black.withAlpha(0.5f), 0, 0, true));
+    g.fillRect(fp);
+}
+} // namespace
+
+// ---------------------------------------------------------------- editor
+
+struct DubNoiseAudioProcessorEditor::Impl
+{
+    juce::OwnedArray<juce::Component> kids;
+    std::vector<Rectangle<float>> kidSrc;
+    juce::Image bg;
+    float bgScale = 0.0f;
+    juce::String lcd, lcd2;
+    int hold = 0;
+    float vu = 0.0f;
+};
+
+DubNoiseAudioProcessorEditor::DubNoiseAudioProcessorEditor(DubNoiseAudioProcessor& p)
+    : AudioProcessorEditor(&p), impl(std::make_unique<Impl>()), proc(p)
+{
+    setSize(1100, 684);
+    setResizeLimits(795, 495, 1590, 989);
+    setResizable(true, true);
+    getConstrainer()->setFixedAspectRatio((double) (kW / kH));
+
+    auto& ap = proc.parameters;
+    impl->lcd = idleText(ap);
+    impl->lcd2 = lfoText(ap);
+
+    const Show show = [this](const juce::String& s)
+    {
+        impl->lcd = s.toUpperCase();
+        impl->hold = 45;
+        repaint();
     };
 
-    filterFreqSlider.setTextValueSuffix(" Hz");
+    auto addKid = [this](juce::Component* c, Rectangle<float> sb)
+    {
+        impl->kids.add(c);
+        impl->kidSrc.push_back(sb);
+        addAndMakeVisible(c);
+    };
 
-    noiseTypeBox.addItem("WHITE", 1);
-    noiseTypeBox.addItem("PINK", 2);
-    noiseTypeBox.addItem("BROWN", 3);
-    addAndMakeVisible(noiseTypeBox);
+    for (const auto& k : kKnobs)
+        if (auto* pr = ap.getParameter(k.id))
+        {
+            const Rectangle<float> sb(k.cx - k.R * 1.25f, k.cy - k.R * 1.25f, k.R * 2.5f, k.R * 2.5f);
+            addKid(new Ctl(*pr, Ctl::Knob, k.name, sb, k.R, show), sb);
+        }
 
-    voicingBox.addItem("DEEP", 1);
-    voicingBox.addItem("HOLLOW", 2);
-    voicingBox.addItem("METALLIC", 3);
-    voicingBox.addItem("WIDE", 4);
-    voicingBox.addItem("DUB", 5);
-    voicingBox.addItem("CUSTOM", 6);
-    addAndMakeVisible(voicingBox);
+    for (const auto& s : kSlides)
+        if (auto* pr = ap.getParameter(s.id))
+        {
+            const auto sb = s.slot.expanded(5);
+            addKid(new Ctl(*pr, Ctl::HSlide, s.name, sb, 0, show), sb);
+        }
 
-    filterTypeBox.addItem("LOW", 1);
-    filterTypeBox.addItem("HIGH", 2);
-    filterTypeBox.addItem("NOTCH", 3);
-    addAndMakeVisible(filterTypeBox);
+    for (const auto& f : kFades)
+        if (auto* pr = ap.getParameter(f.id))
+        {
+            const Rectangle<float> sb(f.x - 24, 566, 48, 246);
+            addKid(new Ctl(*pr, Ctl::VFade, juce::String(f.id).toUpperCase(), sb, 0, show), sb);
+        }
 
-    filterOnButton.setButtonText("FILTER ON");
-    filterOnButton.setColour(
-        juce::ToggleButton::textColourId,
-        juce::Colour(0xffaeb9b2));
-    filterOnButton.setColour(
-        juce::ToggleButton::tickColourId,
-        juce::Colour(0xffc28b55));
-    filterOnButton.setColour(
-        juce::ToggleButton::tickDisabledColourId,
-        juce::Colour(0xff343b38));
-    addAndMakeVisible(filterOnButton);
+    for (const auto& d : pillDefs())
+        if (auto* pr = ap.getParameter(d.id))
+        {
+            auto sb = d.rects.front();
 
-    noiseTypeAttachment =
-        std::make_unique<ComboBoxAttachment>(
-            audioProcessor.parameters,
-            "noiseType",
-            noiseTypeBox);
+            for (const auto& r : d.rects)
+                sb = sb.getUnion(r);
 
-    voicingAttachment =
-        std::make_unique<ComboBoxAttachment>(
-            audioProcessor.parameters,
-            "voicing",
-            voicingBox);
+            sb = sb.expanded(8);
+            addKid(new Pills(*pr, d.labels, d.rects, sb, d.name, show), sb);
+        }
 
-    filterTypeAttachment =
-        std::make_unique<ComboBoxAttachment>(
-            audioProcessor.parameters,
-            "filterType",
-            filterTypeBox);
-
-    filterOnAttachment =
-        std::make_unique<ButtonAttachment>(
-            audioProcessor.parameters,
-            "filterOn",
-            filterOnButton);
-
-    noiseLevelAttachment =
-        std::make_unique<SliderAttachment>(
-            audioProcessor.parameters,
-            "noiseLevel",
-            noiseLevelSlider);
-
-    decayAttachment =
-        std::make_unique<SliderAttachment>(
-            audioProcessor.parameters,
-            "decay",
-            decaySlider);
-
-    colorAttachment =
-        std::make_unique<SliderAttachment>(
-            audioProcessor.parameters,
-            "color",
-            colorSlider);
-
-    gainAttachment =
-        std::make_unique<SliderAttachment>(
-            audioProcessor.parameters,
-            "masterGain",
-            gainSlider);
-
-    attackAttachment =
-        std::make_unique<SliderAttachment>(
-            audioProcessor.parameters,
-            "attack",
-            attackSlider);
-
-    releaseAttachment =
-        std::make_unique<SliderAttachment>(
-            audioProcessor.parameters,
-            "release",
-            releaseSlider);
-
-    mixAttachment =
-        std::make_unique<SliderAttachment>(
-            audioProcessor.parameters,
-            "mix",
-            mixSlider);
-
-    widthAttachment =
-        std::make_unique<SliderAttachment>(
-            audioProcessor.parameters,
-            "width",
-            widthSlider);
-
-    filterFreqAttachment =
-        std::make_unique<SliderAttachment>(
-            audioProcessor.parameters,
-            "filterFreq",
-            filterFreqSlider);
+    startTimerHz(30);
 }
 
-void DubNoiseAudioProcessorEditor::setupSlider(
-    juce::Slider& slider,
-    juce::Label& label,
-    const juce::String& text)
-{
-    slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-    slider.setTextBoxStyle(
-        juce::Slider::TextBoxBelow,
-        false,
-        65,
-        18);
-
-    slider.setColour(
-        juce::Slider::rotarySliderFillColourId,
-        juce::Colour(0xffc28b55));
-
-    slider.setColour(
-        juce::Slider::rotarySliderOutlineColourId,
-        juce::Colour(0xff343b38));
-
-    slider.setColour(
-        juce::Slider::thumbColourId,
-        juce::Colour(0xffe6d5b8));
-
-    slider.setColour(
-        juce::Slider::textBoxTextColourId,
-        juce::Colour(0xffe6d5b8));
-
-    slider.setColour(
-        juce::Slider::textBoxOutlineColourId,
-        juce::Colours::transparentBlack);
-
-    addAndMakeVisible(slider);
-
-    label.setText(text, juce::dontSendNotification);
-    label.setFont(juce::Font(11.0f, juce::Font::bold));
-    label.setColour(
-        juce::Label::textColourId,
-        juce::Colour(0xffaeb9b2));
-    label.setJustificationType(juce::Justification::centred);
-
-    addAndMakeVisible(label);
-}
-
-void DubNoiseAudioProcessorEditor::setupLabel(
-    juce::Label& label,
-    const juce::String& text)
-{
-    label.setText(text, juce::dontSendNotification);
-    label.setFont(juce::Font(11.0f));
-    label.setColour(
-        juce::Label::textColourId,
-        juce::Colour(0xffaeb9b2));
-    label.setJustificationType(juce::Justification::centred);
-    addAndMakeVisible(label);
-}
-
-void DubNoiseAudioProcessorEditor::paint(juce::Graphics& g)
-{
-    g.fillAll(juce::Colour(0xff171d1b));
-
-    g.setColour(juce::Colour(0xff29332f));
-    g.drawRoundedRectangle(
-        getLocalBounds().toFloat().reduced(12.0f),
-        12.0f,
-        1.0f);
-
-    g.setColour(juce::Colour(0xffc28b55));
-    g.fillRect(juce::Rectangle<int>(24, 105, getWidth() - 48, 1));
-
-    g.setColour(juce::Colour(0xff29332f));
-    g.fillRoundedRectangle(
-        24.0f,
-        130.0f,
-        static_cast<float>(getWidth() - 48),
-        150.0f,
-        8.0f);
-
-    g.fillRoundedRectangle(
-        24.0f,
-        300.0f,
-        static_cast<float>(getWidth() - 48),
-        190.0f,
-        8.0f);
-
-    // Thin divider between envelope/output and input filter
-    g.setColour(juce::Colour(0xff343b38));
-    g.fillRect(juce::Rectangle<int>(500, 315, 1, 160));
-
-    g.setColour(juce::Colour(0xffc28b55));
-    g.setFont(juce::Font(11.0f, juce::Font::bold));
-    g.drawText(
-        "RESONATOR ENGINE",
-        40,
-        140,
-        220,
-        20,
-        juce::Justification::left);
-
-    g.drawText(
-        "ENVELOPE & OUTPUT",
-        40,
-        310,
-        220,
-        20,
-        juce::Justification::left);
-
-    g.drawText(
-        "INPUT FILTER",
-        515,
-        310,
-        200,
-        20,
-        juce::Justification::left);
-}
+DubNoiseAudioProcessorEditor::~DubNoiseAudioProcessorEditor() = default;
 
 void DubNoiseAudioProcessorEditor::resized()
 {
-    const int width = getWidth();
+    const float s = (float) getWidth() / kW;
 
-    titleLabel.setBounds(20, 20, width - 40, 42);
-    subtitleLabel.setBounds(20, 64, width - 40, 22);
+    for (int i = 0; i < impl->kids.size(); ++i)
+        impl->kids[i]->setBounds((impl->kidSrc[(size_t) i] * s).getSmallestIntegerContainer());
 
-    noiseTypeBox.setBounds(45, 155, 130, 28);
-    voicingBox.setBounds(width - 205, 155, 160, 28);
+    impl->bgScale = 0.0f;
+}
 
-    const int knobWidth = 100;
-    const int knobHeight = 110;
+void DubNoiseAudioProcessorEditor::paint(Graphics& g)
+{
+    const float s = (float) getWidth() / kW;
+    const float ds = juce::jmax(1.0f, getDesktopScaleFactor());
 
-    noiseLevelSlider.setBounds(45, 185, knobWidth, knobHeight);
-    decaySlider.setBounds(175, 185, knobWidth, knobHeight);
-    colorSlider.setBounds(305, 185, knobWidth, knobHeight);
-    gainSlider.setBounds(435, 185, knobWidth, knobHeight);
+    if (impl->bg.isNull() || std::abs(impl->bgScale - s * ds) > 1.0e-4f)
+    {
+        impl->bgScale = s * ds;
+        impl->bg = juce::Image(juce::Image::ARGB, juce::roundToInt((float) getWidth() * ds),
+                               juce::roundToInt((float) getHeight() * ds), true);
+        Graphics gi(impl->bg);
+        gi.addTransform(juce::AffineTransform::scale(s * ds));
+        drawScene(gi);
+    }
 
-    noiseLevelLabel.setBounds(45, 165, knobWidth, 20);
-    decayLabel.setBounds(175, 165, knobWidth, 20);
-    colorLabel.setBounds(305, 165, knobWidth, 20);
-    gainLabel.setBounds(435, 165, knobWidth, 20);
+    g.setImageResamplingQuality(Graphics::highResamplingQuality);
+    g.drawImage(impl->bg, getLocalBounds().toFloat());
 
-    // Envelope & output: 4 knobs, left of the divider
-    attackSlider.setBounds(40, 355, knobWidth, knobHeight);
-    releaseSlider.setBounds(150, 355, knobWidth, knobHeight);
-    mixSlider.setBounds(260, 355, knobWidth, knobHeight);
-    widthSlider.setBounds(370, 355, knobWidth, knobHeight);
+    g.addTransform(juce::AffineTransform::scale(s));
 
-    attackLabel.setBounds(40, 335, knobWidth, 20);
-    releaseLabel.setBounds(150, 335, knobWidth, 20);
-    mixLabel.setBounds(260, 335, knobWidth, 20);
-    widthLabel.setBounds(370, 335, knobWidth, 20);
+    glowTxt(g, impl->lcd, kLcd, fnt(36, true, 0.88f, 0.12f), Colour(0xffffa238));
+    glowTxt(g, impl->lcd2, kLcd2, fnt(24, true, 0.88f, 0.1f), Colour(0xffffa238));
 
-    // Input filter: on/off + type on top, frequency knob below
-    filterOnButton.setBounds(515, 335, 100, 26);
-    filterTypeBox.setBounds(620, 333, 100, 28);
+    // VU needle (0 VU = -14 dBFS)
+    const float db = 20.0f * std::log10(juce::jmax(impl->vu, 1.0e-5f)) + 14.0f;
+    const float a = juce::degreesToRadians(dbToAngle(db));
 
-    filterFreqLabel.setBounds(570, 372, knobWidth, 18);
-    filterFreqSlider.setBounds(570, 388, knobWidth, 98);
+    g.saveState();
+    g.reduceClipRegion(kDial.toNearestInt());
+    g.setColour(juce::Colours::black.withAlpha(0.3f));
+    g.drawLine(kPx + 2, kPy + 2, kPx + std::sin(a) * 104 + 2, kPy - std::cos(a) * 104 + 2, 3.0f);
+    g.setColour(Colour(0xffc4301d));
+    g.drawLine(kPx, kPy, kPx + std::sin(a) * 104, kPy - std::cos(a) * 104, 2.8f);
+    g.setColour(Colour(0xff1a1612));
+    g.fillEllipse(kPx - 20, kPy - 20, 40, 40);
+    g.restoreState();
+}
+
+void DubNoiseAudioProcessorEditor::timerCallback()
+{
+    const float lvl = proc.outLevel.exchange(0.0f);
+    impl->vu += (lvl - impl->vu) * (lvl > impl->vu ? 0.55f : 0.10f);
+
+    if (impl->hold > 0 && --impl->hold == 0)
+        impl->lcd = idleText(proc.parameters);
+
+    impl->lcd2 = lfoText(proc.parameters);
+    repaint();
 }
