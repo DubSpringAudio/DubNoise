@@ -470,7 +470,7 @@ void DubNoiseAudioProcessor::processBlock(
     }
 
     resonatorBank.setHostInfo(bpm, ppq, playing);
-
+    float peak = 0.0f;
     for (int sample = 0; sample < numSamples; ++sample)
     {
         float dryL = 0.0f;
@@ -500,6 +500,7 @@ void DubNoiseAudioProcessor::processBlock(
             dryInput, rawNoise, envelope, wetL, wetR);
 
 #if DUBNOISE_IS_FX
+                peak = juce::jmax(peak, std::abs(outL), std::abs(outR));
         const float outL = dryL * (1.0f - mix) + wetL * mix;
         const float outR = dryR * (1.0f - mix) + wetR * mix;
 #else
@@ -518,7 +519,7 @@ void DubNoiseAudioProcessor::processBlock(
         }
     }
 }
-
+    outLevel.store(peak);
 juce::AudioProcessorEditor*
 DubNoiseAudioProcessor::createEditor()
 {
