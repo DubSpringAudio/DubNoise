@@ -7,245 +7,85 @@
 
 namespace
 {
-    juce::AudioProcessorValueTreeState::ParameterLayout
-    createParameterLayout()
-    {
-        juce::AudioProcessorValueTreeState::ParameterLayout layout;
+using Layout = juce::AudioProcessorValueTreeState::ParameterLayout;
 
-        layout.add(std::make_unique<juce::AudioParameterChoice>(
-            juce::ParameterID { "noiseType", 1 },
-            "Noise Type",
-            juce::StringArray { "White", "Pink", "Brown" },
-            0));
+void addF(Layout& l, const char* id, const char* n, float lo, float hi, float def,
+          float step = 0.0f, float skew = 1.0f)
+{
+    l.add(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { id, 1 }, n,
+        juce::NormalisableRange<float>(lo, hi, step, skew), def));
+}
 
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID { "noiseLevel", 1 },
-            "Noise Level",
-            juce::NormalisableRange<float>(0.0f, 1.0f),
-            0.5f));
+void addC(Layout& l, const char* id, const char* n, juce::StringArray c, int def)
+{
+    l.add(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { id, 1 }, n, c, def));
+}
 
-        // FX mode root note (instrument mode follows MIDI + Transpose)
-        layout.add(std::make_unique<juce::AudioParameterInt>(
-            juce::ParameterID { "rootNote", 1 },
-            "Root Note",
-            24, 84, 30));
+void addB(Layout& l, const char* id, const char* n, bool def)
+{
+    l.add(std::make_unique<juce::AudioParameterBool>(
+        juce::ParameterID { id, 1 }, n, def));
+}
 
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID { "decay", 1 },
-            "Resonator Decay",
-            juce::NormalisableRange<float>(0.0f, 1.0f),
-            0.77f));
+void addI(Layout& l, const char* id, const char* n, int lo, int hi, int def)
+{
+    l.add(std::make_unique<juce::AudioParameterInt>(
+        juce::ParameterID { id, 1 }, n, lo, hi, def));
+}
 
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID { "color", 1 },
-            "Resonator Color",
-            juce::NormalisableRange<float>(0.0f, 1.0f),
-            0.857f));
+Layout createParameterLayout()
+{
+    Layout l;
 
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID { "masterGain", 1 },
-            "Master Gain",
-            juce::NormalisableRange<float>(-24.0f, 12.0f),
-            3.512f));
+    addC(l, "noiseType", "Noise Type", { "White", "Pink", "Brown" }, 0);
+    addF(l, "noiseLevel", "Noise Level", 0, 1, 0.5f);
+    addI(l, "rootNote", "Root Note", 24, 84, 30);
+    addF(l, "decay", "Resonator Decay", 0, 1, 0.77f);
+    addF(l, "color", "Resonator Color", 0, 1, 0.857f);
+    addF(l, "masterGain", "Master Gain", -24, 12, 3.512f);
+    addF(l, "attack", "Attack", 0.001f, 5, 0.02f, 0.001f, 0.4f);
+    addF(l, "envDecay", "Envelope Decay", 0.01f, 5, 3.195f, 0.001f, 0.4f);
+    addF(l, "sustain", "Sustain", 0, 1, 0);
+    addF(l, "release", "Release", 0.01f, 10, 0.063f, 0.001f, 0.4f);
+    addF(l, "mix", "Mix", 0, 1, 0.49f);
+    addC(l, "voicing", "Voicing",
+         { "Deep", "Hollow", "Metallic", "Wide", "Dub", "Custom" }, 0);
+    addF(l, "width", "Width", 0, 1, 1);
+    addB(l, "filterOn", "Filter On", true);
+    addC(l, "filterType", "Filter Type", { "Low", "High", "Notch" }, 0);
+    addF(l, "filterFreq", "Filter Frequency", 20, 5000, 86.647f, 0, 0.4f);
+    addI(l, "transpose", "Transpose", -36, 36, -19);
 
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID { "attack", 1 },
-            "Attack",
-            juce::NormalisableRange<float>(0.001f, 5.0f, 0.001f, 0.4f),
-            0.02f));
+    addC(l, "lfoShape", "LFO Shape",
+         { "Sine", "Triangle", "Square", "Saw", "Random" }, 1);
+    addB(l, "lfoSync", "LFO Sync", true);
+    addF(l, "lfoRate", "LFO Rate", 0.05f, 20, 7.044f, 0, 0.4f);
+    addC(l, "lfoDiv", "LFO Division",
+         { "4 bars", "2 bars", "1 bar", "1/2", "1/4", "1/8", "1/16", "1/32",
+           "1/4T", "1/8T", "1/16T", "1/4.", "1/8.", "1/16." }, 5);
+    addF(l, "lfoToAmp", "LFO to Amp", 0, 1, 0.0274f);
+    addF(l, "lfoToFilter", "LFO to Filter", 0, 1, 0.534f);
 
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID { "envDecay", 1 },
-            "Envelope Decay",
-            juce::NormalisableRange<float>(0.01f, 5.0f, 0.001f, 0.4f),
-            3.195f));
+    addF(l, "wow", "Wow", 0, 1, 0.589f);
+    addF(l, "flutter", "Flutter", 0, 1, 0.548f);
+    addF(l, "drive", "Drive", 0, 1, 0.575f);
+    addF(l, "glide", "Glide", 0, 1, 0);
 
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID { "sustain", 1 },
-            "Sustain",
-            juce::NormalisableRange<float>(0.0f, 1.0f),
-            0.0f));
+    addF(l, "fenvAmount", "Filter Env Amount", -1, 1, 0);
+    addF(l, "fenvAttack", "Filter Env Attack", 0.001f, 5, 0.005f, 0.001f, 0.4f);
+    addF(l, "fenvDecay", "Filter Env Decay", 0.01f, 5, 0.6f, 0.001f, 0.4f);
+    addF(l, "fenvSustain", "Filter Env Sustain", 0, 1, 0);
+    addF(l, "fenvRelease", "Filter Env Release", 0.01f, 10, 0.3f, 0.001f, 0.4f);
 
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID { "release", 1 },
-            "Release",
-            juce::NormalisableRange<float>(0.01f, 10.0f, 0.001f, 0.4f),
-            0.063f));
+    addF(l, "subLevel", "Sub Level", 0, 1, 0);
+    addC(l, "subOct", "Sub Octave", { "Root", "+1 Oct", "+2 Oct" }, 0);
+    addF(l, "click", "Click", 0, 1, 0);
+    addF(l, "clickTone", "Click Tone", 0, 1, 0.5f);
 
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID { "mix", 1 },
-            "Mix",
-            juce::NormalisableRange<float>(0.0f, 1.0f),
-            0.49f));
-
-        layout.add(std::make_unique<juce::AudioParameterChoice>(
-            juce::ParameterID { "voicing", 1 },
-            "Voicing",
-            juce::StringArray {
-                "Deep", "Hollow", "Metallic",
-                "Wide", "Dub", "Custom"
-            },
-            0));
-
-        // --- Stereo width + input filter ---
-
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID { "width", 1 },
-            "Width",
-            juce::NormalisableRange<float>(0.0f, 1.0f),
-            1.0f));
-
-        layout.add(std::make_unique<juce::AudioParameterBool>(
-            juce::ParameterID { "filterOn", 1 },
-            "Filter On",
-            true));
-
-        layout.add(std::make_unique<juce::AudioParameterChoice>(
-            juce::ParameterID { "filterType", 1 },
-            "Filter Type",
-            juce::StringArray { "Low", "High", "Notch" },
-            0));
-
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID { "filterFreq", 1 },
-            "Filter Frequency",
-            juce::NormalisableRange<float>(20.0f, 5000.0f, 0.0f, 0.4f),
-            86.647f));
-
-        // --- Transpose (MIDI notes, instrument mode) ---
-
-        layout.add(std::make_unique<juce::AudioParameterInt>(
-            juce::ParameterID { "transpose", 1 },
-            "Transpose",
-            -36, 36, -19));
-
-        // --- LFO ---
-
-        layout.add(std::make_unique<juce::AudioParameterChoice>(
-            juce::ParameterID { "lfoShape", 1 },
-            "LFO Shape",
-            juce::StringArray { "Sine", "Triangle", "Square", "Saw", "Random" },
-            1));
-
-        layout.add(std::make_unique<juce::AudioParameterBool>(
-            juce::ParameterID { "lfoSync", 1 },
-            "LFO Sync",
-            true));
-
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID { "lfoRate", 1 },
-            "LFO Rate",
-            juce::NormalisableRange<float>(0.05f, 20.0f, 0.0f, 0.4f),
-            7.044f));
-
-        layout.add(std::make_unique<juce::AudioParameterChoice>(
-            juce::ParameterID { "lfoDiv", 1 },
-            "LFO Division",
-            juce::StringArray {
-                "4 bars", "2 bars", "1 bar", "1/2", "1/4", "1/8",
-                "1/16", "1/32", "1/4T", "1/8T", "1/16T",
-                "1/4.", "1/8.", "1/16."
-            },
-            5));
-
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID { "lfoToAmp", 1 },
-            "LFO to Amp",
-            juce::NormalisableRange<float>(0.0f, 1.0f),
-            0.0274f));
-
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID { "lfoToFilter", 1 },
-            "LFO to Filter",
-            juce::NormalisableRange<float>(0.0f, 1.0f),
-            0.534f));
-
-        // --- Tape ---
-
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID { "wow", 1 },
-            "Wow",
-            juce::NormalisableRange<float>(0.0f, 1.0f),
-            0.589f));
-
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID { "flutter", 1 },
-            "Flutter",
-            juce::NormalisableRange<float>(0.0f, 1.0f),
-            0.548f));
-
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID { "drive", 1 },
-            "Drive",
-            juce::NormalisableRange<float>(0.0f, 1.0f),
-            0.575f));
-
-        // --- Glide ---
-
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID { "glide", 1 },
-            "Glide",
-            juce::NormalisableRange<float>(0.0f, 1.0f),
-            0.0f));
-
-        // --- Filter envelope ---
-
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID { "fenvAmount", 1 },
-            "Filter Env Amount",
-            juce::NormalisableRange<float>(-1.0f, 1.0f),
-            0.0f));
-
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID { "fenvAttack", 1 },
-            "Filter Env Attack",
-            juce::NormalisableRange<float>(0.001f, 5.0f, 0.001f, 0.4f),
-            0.005f));
-
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID { "fenvDecay", 1 },
-            "Filter Env Decay",
-            juce::NormalisableRange<float>(0.01f, 5.0f, 0.001f, 0.4f),
-            0.6f));
-
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID { "fenvSustain", 1 },
-            "Filter Env Sustain",
-            juce::NormalisableRange<float>(0.0f, 1.0f),
-            0.0f));
-
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID { "fenvRelease", 1 },
-            "Filter Env Release",
-            juce::NormalisableRange<float>(0.01f, 10.0f, 0.001f, 0.4f),
-            0.3f));
-        // --- Sub + click layer ---
-
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID { "subLevel", 1 },
-            "Sub Level",
-            juce::NormalisableRange<float>(0.0f, 1.0f),
-            0.0f));
-
-        layout.add(std::make_unique<juce::AudioParameterChoice>(
-            juce::ParameterID { "subOct", 1 },
-            "Sub Octave",
-            juce::StringArray { "Root", "+1 Oct", "+2 Oct" },
-            0));
-
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID { "click", 1 },
-            "Click",
-            juce::NormalisableRange<float>(0.0f, 1.0f),
-            0.0f));
-
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID { "clickTone", 1 },
-            "Click Tone",
-            juce::NormalisableRange<float>(0.0f, 1.0f),
-            0.5f));
-        return layout;
-    }
+    return l;
+}
 }
 
 DubNoiseAudioProcessor::DubNoiseAudioProcessor()
@@ -259,34 +99,26 @@ DubNoiseAudioProcessor::DubNoiseAudioProcessor()
         BusesProperties()
             .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
 #endif
-      parameters(*this, nullptr, "DUBNOISE_PARAMETERS",
-                 createParameterLayout())
+      parameters(*this, nullptr, "DUBNOISE_PARAMETERS", createParameterLayout())
 {
-}void DubNoiseAudioProcessor::prepareToPlay(
-    double sampleRate,
-    int samplesPerBlock)
+}
+
+void DubNoiseAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
     juce::ignoreUnused(samplesPerBlock);
 
     noiseGenerator.prepare(sampleRate);
     resonatorBank.prepare(sampleRate);
-
     amplitudeEnvelope.setSampleRate(sampleRate);
 
     updateParameters();
 
-    // Start from the Root Note parameter in both modes
-    // (instrument mode then follows MIDI notes).
+    // Start from the Root Note parameter (instrument mode then follows MIDI).
     resonatorBank.setRootNote(
         static_cast<int>(parameters.getRawParameterValue("rootNote")->load()));
 
-#if DUBNOISE_IS_FX
     amplitudeEnvelope.reset();
-    isNoteActive = true;
-#else
-    amplitudeEnvelope.reset();
-    isNoteActive = false;
-#endif
+    isNoteActive = DUBNOISE_IS_FX != 0;
 }
 
 void DubNoiseAudioProcessor::releaseResources()
@@ -296,8 +128,7 @@ void DubNoiseAudioProcessor::releaseResources()
     noiseGenerator.reset();
 }
 
-bool DubNoiseAudioProcessor::isBusesLayoutSupported(
-    const BusesLayout& layouts) const
+bool DubNoiseAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
 {
     const auto output = layouts.getMainOutputChannelSet();
 
@@ -306,9 +137,7 @@ bool DubNoiseAudioProcessor::isBusesLayoutSupported(
         return false;
 
 #if DUBNOISE_IS_FX
-    const auto input = layouts.getMainInputChannelSet();
-
-    return input == output;
+    return layouts.getMainInputChannelSet() == output;
 #else
     return true;
 #endif
@@ -316,94 +145,64 @@ bool DubNoiseAudioProcessor::isBusesLayoutSupported(
 
 void DubNoiseAudioProcessor::updateParameters()
 {
-    const auto getValue = [this](const char* id)
+    const auto v = [this](const char* id)
     {
         return parameters.getRawParameterValue(id)->load();
     };
 
-    const int noiseType = static_cast<int>(getValue("noiseType"));
+    noiseGenerator.setNoiseType(static_cast<NoiseGenerator::NoiseType>(
+        juce::jlimit(0, 2, static_cast<int>(v("noiseType")))));
 
-    noiseGenerator.setNoiseType(
-        static_cast<NoiseGenerator::NoiseType>(
-            juce::jlimit(0, 2, noiseType)));
-
-    noiseLevel = getValue("noiseLevel");
+    noiseLevel = v("noiseLevel");
     noiseGenerator.setLevel(noiseLevel);
 
 #if DUBNOISE_IS_FX
     // In instrument mode the root note comes from MIDI.
-    resonatorBank.setRootNote(
-        static_cast<int>(getValue("rootNote")));
+    resonatorBank.setRootNote(static_cast<int>(v("rootNote")));
 #endif
 
-    resonatorBank.setDecay(getValue("decay"));
-    resonatorBank.setColor(getValue("color"));
-    resonatorBank.setMasterGain(getValue("masterGain"));
-    resonatorBank.setWidth(getValue("width"));
+    resonatorBank.setDecay(v("decay"));
+    resonatorBank.setColor(v("color"));
+    resonatorBank.setMasterGain(v("masterGain"));
+    resonatorBank.setWidth(v("width"));
+    resonatorBank.setVoicing(static_cast<int>(v("voicing")));
 
-    resonatorBank.setVoicing(static_cast<int>(getValue("voicing")));
+    resonatorBank.setInputFilter(v("filterOn") > 0.5f,
+                                 static_cast<int>(v("filterType")),
+                                 v("filterFreq"));
 
-    resonatorBank.setInputFilter(
-        getValue("filterOn") > 0.5f,
-        static_cast<int>(getValue("filterType")),
-        getValue("filterFreq"));
-
-    static const float cycleBeatsTable[] =
+    static const float cycleBeats[] =
     {
         16.0f, 8.0f, 4.0f, 2.0f, 1.0f, 0.5f, 0.25f, 0.125f,
-        2.0f / 3.0f, 1.0f / 3.0f, 1.0f / 6.0f,
-        1.5f, 0.75f, 0.375f
+        2.0f / 3.0f, 1.0f / 3.0f, 1.0f / 6.0f, 1.5f, 0.75f, 0.375f
     };
 
-    const int division = juce::jlimit(
-        0, 13, static_cast<int>(getValue("lfoDiv")));
+    resonatorBank.setLfo(static_cast<int>(v("lfoShape")),
+                         v("lfoSync") > 0.5f,
+                         v("lfoRate"),
+                         cycleBeats[juce::jlimit(0, 13, static_cast<int>(v("lfoDiv")))],
+                         v("lfoToAmp"),
+                         v("lfoToFilter"));
 
-    resonatorBank.setLfo(
-        static_cast<int>(getValue("lfoShape")),
-        getValue("lfoSync") > 0.5f,
-        getValue("lfoRate"),
-        cycleBeatsTable[division],
-        getValue("lfoToAmp"),
-        getValue("lfoToFilter"));
+    resonatorBank.setTape(v("wow"), v("flutter"), v("drive"));
+    resonatorBank.setGlide(v("glide"));
 
-    resonatorBank.setTape(
-        getValue("wow"),
-        getValue("flutter"),
-        getValue("drive"));
+    resonatorBank.setFilterEnv(v("fenvAmount"), v("fenvAttack"), v("fenvDecay"),
+                               v("fenvSustain"), v("fenvRelease"));
 
-    resonatorBank.setGlide(getValue("glide"));
+    resonatorBank.setAmpEnvelope(v("attack"), v("envDecay"), v("sustain"), v("release"));
+    resonatorBank.setSub(v("subLevel"), static_cast<int>(v("subOct")));
+    resonatorBank.setClick(v("click"), v("clickTone"));
 
-    resonatorBank.setFilterEnv(
-        getValue("fenvAmount"),
-        getValue("fenvAttack"),
-        getValue("fenvDecay"),
-        getValue("fenvSustain"),
-        getValue("fenvRelease"));
-        resonatorBank.setAmpEnvelope(
-        getValue("attack"),
-        getValue("envDecay"),
-        getValue("sustain"),
-        getValue("release"));
-
-    resonatorBank.setSub(
-        getValue("subLevel"),
-        static_cast<int>(getValue("subOct")));
-
-    resonatorBank.setClick(
-        getValue("click"),
-        getValue("clickTone"));
-
-    envelopeParameters.attack = getValue("attack");
-    envelopeParameters.decay = getValue("envDecay");
-    envelopeParameters.sustain = getValue("sustain");
-    envelopeParameters.release = getValue("release");
-
+    envelopeParameters.attack = v("attack");
+    envelopeParameters.decay = v("envDecay");
+    envelopeParameters.sustain = v("sustain");
+    envelopeParameters.release = v("release");
     amplitudeEnvelope.setParameters(envelopeParameters);
 }
 
-void DubNoiseAudioProcessor::processBlock(
-    juce::AudioBuffer<float>& buffer,
-    juce::MidiBuffer& midiMessages)
+void DubNoiseAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
+                                          juce::MidiBuffer& midiMessages)
 {
     juce::ScopedNoDenormals noDenormals;
 
@@ -418,17 +217,14 @@ void DubNoiseAudioProcessor::processBlock(
         {
             currentMidiNote = message.getNoteNumber();
 
-            const int transpose = static_cast<int>(
-                parameters.getRawParameterValue("transpose")->load());
-
-            resonatorBank.setRootNote(currentMidiNote + transpose);
+            resonatorBank.setRootNote(currentMidiNote + static_cast<int>(
+                parameters.getRawParameterValue("transpose")->load()));
 
             amplitudeEnvelope.noteOn();
             resonatorBank.noteOn();
             isNoteActive = true;
         }
-        else if (message.isNoteOff()
-                 && message.getNoteNumber() == currentMidiNote)
+        else if (message.isNoteOff() && message.getNoteNumber() == currentMidiNote)
         {
             amplitudeEnvelope.noteOff();
             resonatorBank.noteOff();
@@ -440,46 +236,38 @@ void DubNoiseAudioProcessor::processBlock(
     midiMessages.clear();
 
     const int numSamples = buffer.getNumSamples();
-    const int numChannels = buffer.getNumChannels();
 
-    if (numChannels < 1)
+    if (buffer.getNumChannels() < 1)
         return;
 
     float* left = buffer.getWritePointer(0);
-    float* right = numChannels > 1 ? buffer.getWritePointer(1) : nullptr;
+    float* right = buffer.getNumChannels() > 1 ? buffer.getWritePointer(1) : nullptr;
 
     const float mix = parameters.getRawParameterValue("mix")->load();
     juce::ignoreUnused(mix);
 
-    double bpm = 120.0;
-    double ppq = 0.0;
+    double bpm = 120.0, ppq = 0.0;
     bool playing = false;
 
-    if (auto* playHead = getPlayHead())
-    {
-        if (auto position = playHead->getPosition())
+    if (auto* ph = getPlayHead())
+        if (auto pos = ph->getPosition())
         {
-            if (auto hostBpm = position->getBpm())
-                bpm = *hostBpm;
-
-            if (auto hostPpq = position->getPpqPosition())
-                ppq = *hostPpq;
-
-            playing = position->getIsPlaying();
+            if (auto b = pos->getBpm())          bpm = *b;
+            if (auto p = pos->getPpqPosition())  ppq = *p;
+            playing = pos->getIsPlaying();
         }
-    }
 
     resonatorBank.setHostInfo(bpm, ppq, playing);
+
     float peak = 0.0f;
-    for (int sample = 0; sample < numSamples; ++sample)
+
+    for (int i = 0; i < numSamples; ++i)
     {
-        float dryL = 0.0f;
-        float dryR = 0.0f;
-        float dryInput = 0.0f;
+        float dryL = 0.0f, dryR = 0.0f, dryInput = 0.0f;
 
 #if DUBNOISE_IS_FX
-        dryL = left[sample];
-        dryR = right != nullptr ? right[sample] : dryL;
+        dryL = left[i];
+        dryR = right != nullptr ? right[i] : dryL;
         dryInput = right != nullptr ? 0.5f * (dryL + dryR) : dryL;
 #endif
 
@@ -489,18 +277,14 @@ void DubNoiseAudioProcessor::processBlock(
         envelope = amplitudeEnvelope.getNextSample();
 #endif
 
-                // Raw noise: the bank decorrelates it for the right channel
+        // Raw noise: the bank decorrelates it for the right channel
         // and applies the envelope itself.
         const float rawNoise = noiseGenerator.processSample();
 
-        float wetL = 0.0f;
-        float wetR = 0.0f;
-
-        resonatorBank.processStereo(
-            dryInput, rawNoise, envelope, wetL, wetR);
+        float wetL = 0.0f, wetR = 0.0f;
+        resonatorBank.processStereo(dryInput, rawNoise, envelope, wetL, wetR);
 
 #if DUBNOISE_IS_FX
-                peak = juce::jmax(peak, std::abs(outL), std::abs(outR));
         const float outL = dryL * (1.0f - mix) + wetL * mix;
         const float outR = dryR * (1.0f - mix) + wetR * mix;
 #else
@@ -508,28 +292,28 @@ void DubNoiseAudioProcessor::processBlock(
         const float outR = wetR;
 #endif
 
+        peak = juce::jmax(peak, std::abs(outL), std::abs(outR));
+
         if (right != nullptr)
         {
-            left[sample] = outL;
-            right[sample] = outR;
+            left[i] = outL;
+            right[i] = outR;
         }
         else
         {
-            left[sample] = 0.5f * (outL + outR);
+            left[i] = 0.5f * (outL + outR);
         }
     }
-}
+
     outLevel.store(peak);
-juce::AudioProcessorEditor*
-DubNoiseAudioProcessor::createEditor()
+}
+
+juce::AudioProcessorEditor* DubNoiseAudioProcessor::createEditor()
 {
     return new DubNoiseAudioProcessorEditor(*this);
 }
 
-bool DubNoiseAudioProcessor::hasEditor() const
-{
-    return true;
-}
+bool DubNoiseAudioProcessor::hasEditor() const { return true; }
 
 const juce::String DubNoiseAudioProcessor::getName() const
 {
@@ -540,82 +324,31 @@ const juce::String DubNoiseAudioProcessor::getName() const
 #endif
 }
 
-bool DubNoiseAudioProcessor::acceptsMidi() const
-{
-#if DUBNOISE_IS_FX
-    return false;
-#else
-    return true;
-#endif
-}
+bool DubNoiseAudioProcessor::acceptsMidi() const { return DUBNOISE_IS_FX == 0; }
+bool DubNoiseAudioProcessor::producesMidi() const { return false; }
+bool DubNoiseAudioProcessor::isMidiEffect() const { return false; }
+double DubNoiseAudioProcessor::getTailLengthSeconds() const { return 10.0; }
 
-bool DubNoiseAudioProcessor::producesMidi() const
-{
-    return false;
-}
+int DubNoiseAudioProcessor::getNumPrograms() { return 1; }
+int DubNoiseAudioProcessor::getCurrentProgram() { return 0; }
+void DubNoiseAudioProcessor::setCurrentProgram(int) {}
+const juce::String DubNoiseAudioProcessor::getProgramName(int) { return {}; }
+void DubNoiseAudioProcessor::changeProgramName(int, const juce::String&) {}
 
-bool DubNoiseAudioProcessor::isMidiEffect() const
-{
-    return false;
-}
-
-double DubNoiseAudioProcessor::getTailLengthSeconds() const
-{
-    return 10.0;
-}
-
-int DubNoiseAudioProcessor::getNumPrograms()
-{
-    return 1;
-}
-
-int DubNoiseAudioProcessor::getCurrentProgram()
-{
-    return 0;
-}
-
-void DubNoiseAudioProcessor::setCurrentProgram(int index)
-{
-    juce::ignoreUnused(index);
-}
-
-const juce::String DubNoiseAudioProcessor::getProgramName(int index)
-{
-    juce::ignoreUnused(index);
-    return {};
-}
-
-void DubNoiseAudioProcessor::changeProgramName(
-    int index,
-    const juce::String& newName)
-{
-    juce::ignoreUnused(index, newName);
-}
-
-void DubNoiseAudioProcessor::getStateInformation(
-    juce::MemoryBlock& destData)
+void DubNoiseAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     auto state = parameters.copyState();
-
-    std::unique_ptr<juce::XmlElement> xml(
-        state.createXml());
-
+    std::unique_ptr<juce::XmlElement> xml(state.createXml());
     copyXmlToBinary(*xml, destData);
 }
 
-void DubNoiseAudioProcessor::setStateInformation(
-    const void* data,
-    int sizeInBytes)
+void DubNoiseAudioProcessor::setStateInformation(const void* data, int sizeInBytes)
 {
-    std::unique_ptr<juce::XmlElement> xml(
-        getXmlFromBinary(data, sizeInBytes));
+    std::unique_ptr<juce::XmlElement> xml(getXmlFromBinary(data, sizeInBytes));
 
-    if (xml != nullptr
-        && xml->hasTagName(parameters.state.getType()))
+    if (xml != nullptr && xml->hasTagName(parameters.state.getType()))
     {
-        parameters.replaceState(
-            juce::ValueTree::fromXml(*xml));
-
+        parameters.replaceState(juce::ValueTree::fromXml(*xml));
         updateParameters();
     }
 }
