@@ -102,5 +102,7 @@ float NoiseGenerator::processSample()
             break;
     }
 
-    return sample * level;
+    levelCur += levelSmooth * (level - levelCur);
+
+    return sample * levelCur;
 }
