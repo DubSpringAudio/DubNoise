@@ -9,6 +9,8 @@ NoiseGenerator::NoiseGenerator()
 void NoiseGenerator::prepare(double sampleRate)
 {
     currentSampleRate = sampleRate;
+    levelSmooth = 1.0f - std::exp(
+        -1.0f / (0.008f * static_cast<float>(sampleRate)));
     reset();
 }
 
@@ -20,6 +22,7 @@ void NoiseGenerator::reset()
     brownState = 0.0f;
 
     randomState = 0x12345678u;
+    levelCur = level;
 }
 
 void NoiseGenerator::setNoiseType(NoiseType newType)
@@ -38,11 +41,9 @@ float NoiseGenerator::generateWhiteNoise()
     randomState ^= randomState >> 17;
     randomState ^= randomState << 5;
 
-    const float normalized =
-        static_cast<float>(randomState) /
-        static_cast<float>(UINT32_MAX);
+    const float u = static_cast<float>(randomState >> 8) * (1.0f / 16777216.0f);
 
-    return normalized * 2.0f - 1.0f;
+    return u * 2.0f - 1.0f;
 }
 
 float NoiseGenerator::generatePinkNoise()
@@ -63,11 +64,12 @@ float NoiseGenerator::generatePinkNoise()
         pinkState[3] +
         pinkState[4] +
         pinkState[5] +
+        pinkState[6] +
         white * 0.5362f;
 
     pinkState[6] = white * 0.115926f;
 
-    return pink * 0.11f;
+    return pink * 0.102f;
 }
 
 float NoiseGenerator::generateBrownNoise()
