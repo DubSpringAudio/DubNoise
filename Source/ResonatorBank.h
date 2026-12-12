@@ -107,6 +107,7 @@ private:
         int writePos = 0;
 
         float targetDelay = 100.0f;   // samples
+        float baseDelay = 100.0f;     // period in samples, before compensation
         float currentDelay = 100.0f;  // smoothed
 
         float feedback = 0.9f;        // targets
@@ -136,7 +137,6 @@ private:
     float svfA2 = 0.0f;
     float svfA3 = 0.0f;
     float svfK = 1.4142f;
-    int svfCounter = 0;
 
     // Filter envelope
     CurvedEnvelope filterEnvelope;
