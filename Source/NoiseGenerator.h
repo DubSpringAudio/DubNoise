@@ -30,6 +30,8 @@ private:
     double currentSampleRate = 44100.0;
 
     float level = 0.5f;
+    float levelCur = 0.5f;
+    float levelSmooth = 0.01f;
 
     uint32_t randomState = 0x12345678u;
 
