@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(DUBNOISE VERSION 0.1.0)
+project(DUBNOISE VERSION 1.1.0)
 
 include(FetchContent)
 
