@@ -1,6 +1,7 @@
 #include "ResonatorBank.h"
 
 namespace
+{
     // log(cosh(x)) in double: float loses the small values here and that
     // showed up as a -65 dB noise floor in the tail.
     double logCosh(double x)
@@ -8,6 +9,7 @@ namespace
         const double a = std::abs(x);
         return a + std::log1p(std::exp(-2.0 * a)) - 0.69314718055994531;
     }
+}
 
 ResonatorBank::ResonatorBank()
 {
