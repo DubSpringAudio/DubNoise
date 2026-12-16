@@ -184,8 +184,8 @@ private:
     // DC blockers and anti-aliased saturation state (per channel)
     std::array<float, 2> dcX {};
     std::array<float, 2> dcY {};
-    std::array<float, 2> adaaX {};
-    std::array<float, 2> adaaF {};
+    std::array<double, 2> adaaX {};
+    std::array<double, 2> adaaF {};
     float dcR = 0.999f;
 
     double currentSampleRate = 44100.0;
