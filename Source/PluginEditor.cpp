@@ -159,8 +159,8 @@ void drawKnob(Graphics& g, float cx, float cy, float R, float n)
     g.drawEllipse(cx - R, cy - R, 2.0f * R, 2.0f * R, 2.2f);
 
     juce::Path valueArc;
-    const float arcStart = juce::degreesToRadians(135.0f);
-    const float arcEnd = juce::degreesToRadians(135.0f + 270.0f * n);
+    const float arcStart = juce::degreesToRadians(-135.0f);
+    const float arcEnd = juce::degreesToRadians(-135.0f + 270.0f * n);
     valueArc.addCentredArc(cx, cy, R * 1.10f, R * 1.10f, 0.0f, arcStart, arcEnd, true);
     g.setColour(kAmber.withAlpha(0.12f));
     g.strokePath(valueArc, juce::PathStrokeType(R * 0.22f, juce::PathStrokeType::curved,
@@ -678,21 +678,23 @@ void drawScene(Graphics& g)
 
     g.saveState();
     g.reduceClipRegion(kDial.toNearestInt());
-    g.setGradientFill(juce::ColourGradient(Colour(0xfffff1c0), kPx, 95, Colour(0xffc4a25f), kPx - 140, 30, true));
+    // Backlit dial: warm paper lit by two lamps at the bottom corners,
+    // darker toward the top and the sides.
+    g.setGradientFill(juce::ColourGradient(Colour(0xfffff3c4), kPx, 150, Colour(0xffd9993a), kPx - 150, 40, true));
     g.fillRect(kDial);
 
-    // A tiny warm pilot lamp sits behind the VU scale, as if the meter
-    // were internally illuminated by a real amber diode.
-    g.setGradientFill(juce::ColourGradient(Colour(0x88ff9b32), 1405, 137,
-                                           Colour(0x00ff8a20), 1405, 137, true));
-    g.fillEllipse(1385, 117, 40, 40);
-    g.setColour(Colour(0x55ffb34f));
-    g.drawEllipse(1394, 126, 22, 22, 1.0f);
-    g.setGradientFill(juce::ColourGradient(Colour(0xffffe0a0), 1405, 132,
-                                           Colour(0xffb94d12), 1410, 142, true));
-    g.fillEllipse(1400, 132, 10, 10);
-    g.setColour(Colour(0xffffd18a).withAlpha(0.75f));
-    g.fillEllipse(1402, 133, 3.2f, 3.2f);
+    for (float lx : { 1244.0f, 1414.0f })
+    {
+        g.setGradientFill(juce::ColourGradient(Colour(0xaaffd98a), lx, 156, Colour(0x00ffb347), lx, 56, true));
+        g.fillRect(kDial);
+    }
+
+    g.setGradientFill(juce::ColourGradient(Colour(0x00000000), 0, 92, Colour(0x66301800), 0, 46, false));
+    g.fillRect(kDial);
+    g.setGradientFill(juce::ColourGradient(Colour(0x66201000), 1214, 0, Colour(0x00201000), 1244, 0, false));
+    g.fillRect(kDial);
+    g.setGradientFill(juce::ColourGradient(Colour(0x66201000), 1442, 0, Colour(0x00201000), 1412, 0, false));
+    g.fillRect(kDial);
 
     for (int db = -20; db <= 3; ++db)
     {
@@ -1024,7 +1026,23 @@ void DubNoiseAudioProcessorEditor::paint(Graphics& g)
 
     glowTxt(g, impl->lcd, kLcd, fnt(36, true, 0.88f, 0.12f), Colour(0xffffa238));
     glowTxt(g, impl->lcd2, kLcd2, fnt(24, true, 0.88f, 0.1f), Colour(0xffffa238));
+    // The lamps behind the dial brighten a little with the signal.
+    {
+        const float lit = juce::jlimit(0.0f, 1.0f, impl->vu * 4.0f);
 
+        g.saveState();
+        g.reduceClipRegion(kDial.toNearestInt());
+
+        for (float lx : { 1244.0f, 1414.0f })
+        {
+            g.setGradientFill(juce::ColourGradient(
+                Colour(0xffffc860).withAlpha(0.10f + 0.22f * lit), lx, 156.0f,
+                Colour(0x00ffb040), lx, 66.0f, true));
+            g.fillRect(kDial);
+        }
+
+        g.restoreState();
+    }
     // VU needle (0 VU = -14 dBFS)
     const float db = 20.0f * std::log10(juce::jmax(impl->vu, 1.0e-5f)) + 14.0f;
     const float a = juce::degreesToRadians(dbToAngle(db));
