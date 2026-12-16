@@ -1,14 +1,13 @@
 #include "ResonatorBank.h"
 
 namespace
-{
-    // log(cosh(x)), numerically stable for large x
-    float logCosh(float x)
+    // log(cosh(x)) in double: float loses the small values here and that
+    // showed up as a -65 dB noise floor in the tail.
+    double logCosh(double x)
     {
-        const float a = std::abs(x);
-        return a + std::log1p(std::exp(-2.0f * a)) - 0.693147f;
+        const double a = std::abs(x);
+        return a + std::log1p(std::exp(-2.0 * a)) - 0.69314718055994531;
     }
-}
 
 ResonatorBank::ResonatorBank()
 {
@@ -531,27 +530,28 @@ float ResonatorBank::blockDc(float x, int channel)
 }
 
 // First order anti-derivative anti-aliased tanh.
-float ResonatorBank::saturate(float x, int channel)
+float ResonatorBank::saturate(float xf, int channel)
 {
-    if (! std::isfinite(x))
+    if (! std::isfinite(xf))
         return 0.0f;
 
     const auto c = static_cast<size_t>(channel);
+    const double x = xf;
 
-    const float f = logCosh(x);
-    const float dx = x - adaaX[c];
+    const double f = logCosh(x);
+    const double dx = x - adaaX[c];
 
-    float y = 0.0f;
+    double y;
 
-    if (std::abs(dx) < 1.0e-5f)
-        y = std::tanh(0.5f * (x + adaaX[c]));
+    if (std::abs(dx) < 1.0e-6)
+        y = std::tanh(0.5 * (x + adaaX[c]));
     else
         y = (f - adaaF[c]) / dx;
 
     adaaX[c] = x;
     adaaF[c] = f;
 
-    return y;
+    return static_cast<float>(y);
 }
 
 void ResonatorBank::updateResonators()
